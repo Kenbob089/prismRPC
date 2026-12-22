@@ -1,0 +1,126 @@
+name: Extract Zip and Build iOS
+
+on:
+  push:
+    paths:
+      - "*.zip"
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: "Path to zip file (leave blank to auto-detect)"
+        required: false
+        type: string
+      scheme:
+        description: "Xcode scheme (leave blank to auto-detect)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  extract-and-build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract zip file into repository
+        id: extract
+        run: |
+          ZIP_FILE="${{ inputs.zip_path }}"
+          if [ -z "$ZIP_FILE" ]; then
+            ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
+          fi
+
+          if [ -z "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            echo "No zip file found to extract."
+            exit 0
+          fi
+
+          echo "Extracting: $ZIP_FILE"
+          TMP_DIR=$(mktemp -d)
+          unzip -q "$ZIP_FILE" -d "$TMP_DIR"
+
+          rm -rf "$TMP_DIR/__MACOSX"
+          find "$TMP_DIR" -name ".DS_Store" -delete
+
+          ITEMS=("$TMP_DIR"/*)
+          SRC_DIR="$TMP_DIR"
+          if [ ${#ITEMS[@]} -eq 1 ] && [ -d "${ITEMS[0]}" ]; then
+            SRC_DIR="${ITEMS[0]}"
+          fi
+
+          rsync -a --exclude='.git' --exclude='.github' "$SRC_DIR/" ./
+
+          rm -f "$ZIP_FILE"
+          rm -rf "$TMP_DIR"
+          echo "extracted=true" >> "$GITHUB_OUTPUT"
+
+      - name: Commit extracted files
+        if: steps.extract.outputs.extracted == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No file changes after extraction."
+            exit 0
+          fi
+          git commit -m "chore: extract project from zip [skip ci]"
+          git push
+
+      - name: Build iOS app (unsigned Simulator build)
+        run: |
+          WORKSPACE=$(find . -maxdepth 3 -name "*.xcworkspace" ! -path "*/project.xcworkspace" | head -n 1)
+          PROJECT=$(find . -maxdepth 3 -name "*.xcodeproj" | head -n 1)
+
+          if [ -n "$WORKSPACE" ]; then
+            TARGET_FLAG="-workspace"
+            TARGET_PATH="$WORKSPACE"
+          elif [ -n "$PROJECT" ]; then
+            TARGET_FLAG="-project"
+            TARGET_PATH="$PROJECT"
+          else
+            echo "No .xcworkspace or .xcodeproj found. Skipping xcodebuild."
+            exit 0
+          fi
+
+          SCHEME="${{ inputs.scheme }}"
+          if [ -z "$SCHEME" ]; then
+            SCHEME=$(xcodebuild -list "$TARGET_FLAG" "$TARGET_PATH" -json \
+              | python3 -c "import sys, json; data = json.load(sys.stdin); print((data.get('workspace') or data.get('project') or {}).get('schemes', [''])[0])")
+          fi
+
+          if [ -z "$SCHEME" ]; then
+            echo "No scheme found for $TARGET_PATH"
+            exit 1
+          fi
+
+          echo "Building $TARGET_FLAG $TARGET_PATH with scheme '$SCHEME'"
+          xcodebuild clean build \
+            "$TARGET_FLAG" "$TARGET_PATH" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package .app artifact
+        if: success()
+        run: |
+          APP_PATH=$(find build/DerivedData/Build/Products -maxdepth 2 -name "*.app" | head -n 1)
+          if [ -n "$APP_PATH" ]; then
+            mkdir -p build/output
+            APP_NAME=$(basename "$APP_PATH")
+            ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "build/output/${APP_NAME}.zip"
+          fi
+
+      - name: Upload build artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-app
+          path: build/output/*.zip
+          if-no-files-found: ignore
