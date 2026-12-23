@@ -22,6 +22,13 @@ struct ContentView: View {
                 syncService.reload()
             }
         }
+        .task(id: scenePhase) {
+            // Renew on return, then every 10 minutes while Prism stays open.
+            while scenePhase == .active && !Task.isCancelled {
+                await syncService.keepAlive()
+                try? await Task.sleep(for: .seconds(600))
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .prismStoreChanged).receive(on: RunLoop.main)) { _ in
             syncService.reload()
         }

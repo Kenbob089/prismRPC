@@ -5,21 +5,9 @@ import Observation
 import Security
 import UIKit
 
-private struct BridgeAuthResponse: Decodable {
-    let accessToken: String?
-    let username: String?
-
-    enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token"
-        case username
-    }
-}
-
 @MainActor
 @Observable
 final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContextProviding {
-    static let clientID = "1585052465496195116"
-    static let redirectURI = "prism://OAuthCallback"
     static let callbackScheme = "prism"
 
     var config: PresenceConfig {
@@ -28,10 +16,6 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
     var presets: [PresencePreset] {
         didSet { PrismStorage.savePresets(presets) }
-    }
-
-    var bridgeBaseURL: String {
-        didSet { UserDefaults.standard.set(bridgeBaseURL, forKey: PrismStorage.bridgeURL) }
     }
 
     private(set) var isConnected = false
@@ -53,9 +37,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     override init() {
         config = PrismStorage.loadConfig()
         presets = PrismStorage.loadPresets()
-        bridgeBaseURL = PrismStorage.savedBridgeURL
         super.init()
-        PrismKeychain.allowAccessWhileLocked(key: PrismStorage.keychainToken)
+        PrismKeychain.delete(key: PrismStorage.oldKeychainToken)
         refreshAccount()
     }
 
@@ -68,7 +51,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     private func refreshAccount() {
         connectedUsername = UserDefaults.standard.string(forKey: PrismStorage.username)
         lastSyncDate = UserDefaults.standard.object(forKey: PrismStorage.lastSync) as? Date
-        isConnected = PrismKeychain.read(key: PrismStorage.keychainToken) != nil
+        isConnected = PrismStorage.tokens != nil
         if isConnected {
             statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
         } else {
@@ -88,16 +71,24 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         config = updated
 
         do {
-            try await PrismBridgeClient.push(updated.payload(), bridgeURL: bridgeBaseURL)
-            lastSyncDate = Date()
-            statusMessage = "Saved to bridge"
-        } catch BridgeError.sessionExpired {
-            disconnect()
-            lastError = BridgeError.sessionExpired.localizedDescription
+            try await DiscordAPI.shared.publish(updated)
+            refreshAccount()
+            statusMessage = updated.isIdle ? "Presence cleared" : "Sent to Discord"
         } catch {
+            refreshAccount()
             lastError = error.localizedDescription
-            statusMessage = "Sync failed"
         }
+    }
+
+    /// True while Discord should still be showing what Prism sent.
+    var isLive: Bool {
+        guard PrismStorage.sessionToken != nil, let date = lastSyncDate else { return false }
+        return Date().timeIntervalSince(date) < DiscordAPI.sessionLifetime
+    }
+
+    /// Renews a presence that is still showing, so it doesn't lapse while Prism is open.
+    func keepAlive() async {
+        if isConnected && !isBusy && isLive { await sync() }
     }
 
     func activate(_ preset: PresencePreset) {
@@ -206,10 +197,10 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
         var components = URLComponents(string: "https://discord.com/oauth2/authorize")!
         components.queryItems = [
-            URLQueryItem(name: "client_id", value: Self.clientID),
-            URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
+            URLQueryItem(name: "client_id", value: DiscordAPI.clientID),
+            URLQueryItem(name: "redirect_uri", value: DiscordAPI.redirectURI),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: "identify"),
+            URLQueryItem(name: "scope", value: DiscordAPI.scopes),
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "code_challenge_method", value: "S256")
@@ -265,7 +256,9 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         pendingCodeVerifier = nil
 
         if let message = items["error_description"] ?? items["error"] {
-            lastError = message
+            lastError = items["error"] == "invalid_scope"
+                ? "This Discord app doesn't have the Social SDK turned on yet (invalid_scope)."
+                : message
             statusMessage = "Discord returned an error"
             return
         }
@@ -281,41 +274,25 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         defer { isBusy = false }
 
         do {
-            var request = URLRequest(url: try PrismBridgeClient.endpoint("auth/exchange", base: bridgeBaseURL))
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "code": code,
-                "redirect_uri": Self.redirectURI,
-                "code_verifier": verifier
-            ])
-            let (data, response) = try await URLSession.shared.data(for: request)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200...299).contains(status),
-                  let decoded = try? JSONDecoder().decode(BridgeAuthResponse.self, from: data),
-                  let token = decoded.accessToken else {
-                lastError = "Token exchange failed (HTTP \(status))."
-                statusMessage = "Sign-in failed"
-                return
-            }
-            PrismKeychain.save(key: PrismStorage.keychainToken, value: token)
-            if let username = decoded.username {
-                UserDefaults.standard.set(username, forKey: PrismStorage.username)
+            if let name = try await DiscordAPI.shared.signIn(code: code, verifier: verifier) {
+                UserDefaults.standard.set(name, forKey: PrismStorage.username)
             }
             refreshAccount()
         } catch {
             lastError = error.localizedDescription
-            statusMessage = "Could not reach the bridge"
+            statusMessage = "Sign-in failed"
         }
     }
 
     func disconnect() {
-        PrismKeychain.delete(key: PrismStorage.keychainToken)
-        UserDefaults.standard.removeObject(forKey: PrismStorage.username)
         pendingCodeVerifier = nil
         pendingState = nil
         lastError = nil
-        refreshAccount()
+        Task {
+            try? await DiscordAPI.shared.clear()
+            PrismStorage.signOut()
+            refreshAccount()
+        }
     }
 
     private static func randomURLSafeString(byteCount: Int) -> String {

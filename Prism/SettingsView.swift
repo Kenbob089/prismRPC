@@ -77,31 +77,21 @@ struct SettingsView: View {
     }
 
     private var aboutCard: some View {
-        GlassCard("About syncing", icon: "info.circle.fill") {
-            Text("Prism saves your presence to your bridge server. To show it on your Discord profile, run the Prism Companion on a PC with Discord open.")
+        GlassCard("How it works", icon: "info.circle.fill") {
+            Text("Prism talks to Discord straight from this device. Discord keeps a presence for 20 minutes unless it is renewed. Activity sharing must be on in Discord's privacy settings.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
     }
 
     private var developerCard: some View {
-        @Bindable var service = syncService
-
-        return GlassCard("Advanced", icon: "wrench.and.screwdriver.fill") {
+        GlassCard("Advanced", icon: "wrench.and.screwdriver.fill") {
             Toggle("Show developer details", isOn: $showDeveloper).prismToggle()
             if showDeveloper {
-                detail("Client ID", DiscordSyncService.clientID)
-                detail("Redirect URI", DiscordSyncService.redirectURI)
-                Text("Bridge server URL").font(.caption).foregroundStyle(.secondary)
-                TextField("https://…", text: $service.bridgeBaseURL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .prismField()
-                Button("Reset to default bridge") {
-                    service.bridgeBaseURL = PrismStorage.defaultBridgeURL
-                }
-                detail("Shortcut URL for current presence", PrismLink.updateURL(for: service.config))
+                detail("Client ID", DiscordAPI.clientID)
+                detail("Redirect URI", DiscordAPI.redirectURI)
+                detail("Scopes", DiscordAPI.scopes)
+                detail("Shortcut URL for current presence", PrismLink.updateURL(for: syncService.config))
             }
         }
     }

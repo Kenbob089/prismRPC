@@ -128,53 +128,11 @@ struct PresenceConfig: Codable, Equatable {
         timerStartedAt = timerMode == .off ? nil : now
     }
 
-    func payload(at now: Date = Date()) -> PresencePayload {
-        var safe = self
-        safe.normalize()
-        let start: Int? = safe.timerMode == .off ? nil : Int((safe.timerStartedAt ?? now).timeIntervalSince1970)
-        let end: Int? = safe.timerMode == .countdown ? start.map { $0 + safe.countdownSeconds } : nil
-        let links = safe.buttons.filter(\.isValid).prefix(Self.maxButtons).map {
-            PayloadButton(label: String($0.label.trimmed.prefix(32)), url: $0.url.trimmed)
-        }
-        return PresencePayload(
-            title: safe.title.trimmed.isEmpty ? "Prism" : String(safe.title.trimmed.prefix(128)),
-            activityType: safe.activityType.rawValue,
-            details: String(safe.details.trimmed.prefix(128)),
-            state: String(safe.state.trimmed.prefix(128)),
-            largeImage: safe.largeImage.nilIfBlank,
-            largeImageText: safe.largeImageText.nilIfBlank,
-            smallImage: safe.smallImage.nilIfBlank,
-            smallImageText: safe.smallImageText.nilIfBlank,
-            startTimestamp: start,
-            endTimestamp: end,
-            partyCurrent: safe.partyEnabled ? safe.partyCurrent : nil,
-            partyMax: safe.partyEnabled ? safe.partyMax : nil,
-            buttons: links.isEmpty ? nil : links,
-            updatedAt: ISO8601DateFormatter().string(from: now)
-        )
+    /// "Clear presence" produces this state.
+    var isIdle: Bool {
+        title == "Prism" && state == "Idle" && details.trimmed.isEmpty
+            && largeImage.trimmed.isEmpty && timerMode == .off
     }
-}
-
-struct PayloadButton: Codable, Equatable {
-    let label: String
-    let url: String
-}
-
-struct PresencePayload: Codable {
-    let title: String
-    let activityType: String
-    let details: String
-    let state: String
-    let largeImage: String?
-    let largeImageText: String?
-    let smallImage: String?
-    let smallImageText: String?
-    let startTimestamp: Int?
-    let endTimestamp: Int?
-    let partyCurrent: Int?
-    let partyMax: Int?
-    let buttons: [PayloadButton]?
-    let updatedAt: String
 }
 
 struct PresencePreset: Identifiable, Codable, Equatable {

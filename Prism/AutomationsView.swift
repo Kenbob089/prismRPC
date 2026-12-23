@@ -44,6 +44,9 @@ struct AutomationsView: View {
                     Text(step).font(.subheadline)
                 }
             }
+            Text("Discord drops a presence after 20 minutes. To renew it, add Keep Prism Presence Alive to other automations, or open Prism.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             ShortcutsLink()
         }
     }

@@ -7,19 +7,44 @@ extension Notification.Name {
 }
 
 enum PrismStorage {
-    static let bridgeURL = "prism.bridgeBaseURL"
+    static let session = "prism.discord.headlessSession"
     static let config = "prism.config.v2"
     static let presets = "prism.presets.v1"
     static let lastSync = "prism.lastSync"
     static let username = "prism.connectedUsername"
-    static let keychainToken = "prism.discord.accessToken"
-
-    static let defaultBridgeURL = "https://prism-bridge.kenbob.workers.dev"
+    static let keychainTokens = "prism.discord.tokens"
+    static let oldKeychainToken = "prism.discord.accessToken"
 
     private static var defaults: UserDefaults { .standard }
 
-    static var savedBridgeURL: String {
-        defaults.string(forKey: bridgeURL)?.nilIfBlank ?? defaultBridgeURL
+    static var tokens: DiscordTokens? {
+        get {
+            guard let text = PrismKeychain.read(key: keychainTokens) else { return nil }
+            return try? JSONDecoder().decode(DiscordTokens.self, from: Data(text.utf8))
+        }
+        set {
+            guard let newValue, let data = try? JSONEncoder().encode(newValue) else {
+                PrismKeychain.delete(key: keychainTokens)
+                return
+            }
+            PrismKeychain.save(key: keychainTokens, value: String(decoding: data, as: UTF8.self))
+        }
+    }
+
+    /// Identifies the presence Discord is currently showing for us.
+    static var sessionToken: String? {
+        get { defaults.string(forKey: session) }
+        set { defaults.set(newValue, forKey: session) }
+    }
+
+    static func markSynced() {
+        defaults.set(Date(), forKey: lastSync)
+    }
+
+    static func signOut() {
+        tokens = nil
+        sessionToken = nil
+        defaults.removeObject(forKey: username)
     }
 
     static func loadConfig() -> PresenceConfig {
@@ -89,12 +114,6 @@ enum PrismKeychain {
         // Readable while the phone is locked, so automations can still sync.
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         SecItemAdd(add as CFDictionary, nil)
-    }
-
-    /// Upgrades a token saved by Prism 1.0 to the accessibility level above.
-    static func allowAccessWhileLocked(key: String) {
-        let change: [String: Any] = [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]
-        SecItemUpdate(query(key) as CFDictionary, change as CFDictionary)
     }
 
     static func read(key: String) -> String? {

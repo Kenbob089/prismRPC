@@ -66,7 +66,7 @@ struct PresetQuery: EntityStringQuery {
     }
 }
 
-extension BridgeError: CustomLocalizedStringResourceConvertible {
+extension DiscordError: CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         "\(errorDescription ?? "Sync failed.")"
     }
@@ -82,7 +82,7 @@ enum PresetIntentError: Error, CustomLocalizedStringResourceConvertible {
 
 struct LoadPresetIntent: AppIntent {
     static var title: LocalizedStringResource = "Load Prism Preset"
-    static var description = IntentDescription("Activates a saved preset and syncs it to your bridge.")
+    static var description = IntentDescription("Activates a saved preset and shows it on your Discord profile.")
     static var openAppWhenRun: Bool = false
 
     @Parameter(title: "Preset")
@@ -94,14 +94,14 @@ struct LoadPresetIntent: AppIntent {
         }
         var config = saved.config
         config.restartTimer()
-        try await PrismBridgeClient.commit(config)
+        try await DiscordAPI.commit(config)
         return .result(dialog: "Loaded \(saved.name).")
     }
 }
 
 struct UpdatePresenceIntent: AppIntent {
     static var title: LocalizedStringResource = "Update Discord Presence"
-    static var description = IntentDescription("Sets your Prism presence and syncs it to your bridge.")
+    static var description = IntentDescription("Sets your Prism presence and shows it on your Discord profile.")
     static var openAppWhenRun: Bool = false
 
     @Parameter(title: "App or Title")
@@ -187,7 +187,7 @@ struct UpdatePresenceIntent: AppIntent {
 
         config.normalize()
         config.restartTimer()
-        try await PrismBridgeClient.commit(config)
+        try await DiscordAPI.commit(config)
         return .result(dialog: "Presence set to \(appTitle).")
     }
 }
@@ -198,8 +198,21 @@ struct ClearPresenceIntent: AppIntent {
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await PrismBridgeClient.commit(.idle)
+        try await DiscordAPI.commit(.idle)
         return .result(dialog: "Cleared Prism presence.")
+    }
+}
+
+struct RefreshPresenceIntent: AppIntent {
+    static var title: LocalizedStringResource = "Keep Prism Presence Alive"
+    static var description = IntentDescription("Renews the current presence for another 20 minutes.")
+    static var openAppWhenRun: Bool = false
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        var config = PrismStorage.loadConfig()
+        config.ensureTimerRunning()
+        try await DiscordAPI.commit(config)
+        return .result(dialog: "Presence renewed.")
     }
 }
 
@@ -219,6 +232,12 @@ struct PrismAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Update Presence",
             systemImageName: "sparkles"
+        )
+        AppShortcut(
+            intent: RefreshPresenceIntent(),
+            phrases: ["Keep my presence alive in \(.applicationName)"],
+            shortTitle: "Keep Alive",
+            systemImageName: "arrow.clockwise"
         )
         AppShortcut(
             intent: ClearPresenceIntent(),
