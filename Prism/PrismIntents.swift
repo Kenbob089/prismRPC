@@ -1,0 +1,230 @@
+import AppIntents
+import Foundation
+
+enum IntentActivityType: String, AppEnum {
+    case playing = "Playing"
+    case listening = "Listening"
+    case watching = "Watching"
+    case competing = "Competing"
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Activity Type"
+
+    static var caseDisplayRepresentations: [IntentActivityType: DisplayRepresentation] = [
+        .playing: "Playing",
+        .listening: "Listening",
+        .watching: "Watching",
+        .competing: "Competing"
+    ]
+}
+
+enum IntentTimerMode: String, AppEnum {
+    case off = "none"
+    case elapsed = "elapsed"
+    case countdown = "countdown"
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Timer Mode"
+
+    static var caseDisplayRepresentations: [IntentTimerMode: DisplayRepresentation] = [
+        .off: "None",
+        .elapsed: "Elapsed",
+        .countdown: "Countdown"
+    ]
+}
+
+struct PresetEntity: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Preset"
+    static var defaultQuery = PresetQuery()
+
+    var id: String
+    var name: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)")
+    }
+
+    init(_ preset: PresencePreset) {
+        id = preset.id.uuidString
+        name = preset.name
+    }
+}
+
+struct PresetQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [PresetEntity] {
+        PrismStorage.loadPresets()
+            .filter { identifiers.contains($0.id.uuidString) }
+            .map { PresetEntity($0) }
+    }
+
+    func entities(matching string: String) async throws -> [PresetEntity] {
+        PrismStorage.loadPresets()
+            .filter { $0.name.localizedCaseInsensitiveContains(string) }
+            .map { PresetEntity($0) }
+    }
+
+    func suggestedEntities() async throws -> [PresetEntity] {
+        PrismStorage.loadPresets().map { PresetEntity($0) }
+    }
+}
+
+extension BridgeError: CustomLocalizedStringResourceConvertible {
+    var localizedStringResource: LocalizedStringResource {
+        "\(errorDescription ?? "Sync failed.")"
+    }
+}
+
+enum PresetIntentError: Error, CustomLocalizedStringResourceConvertible {
+    case missing
+
+    var localizedStringResource: LocalizedStringResource {
+        "That preset no longer exists in Prism."
+    }
+}
+
+struct LoadPresetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Load Prism Preset"
+    static var description = IntentDescription("Activates a saved preset and syncs it to your bridge.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Preset")
+    var preset: PresetEntity
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let saved = PrismStorage.loadPresets().first(where: { $0.id.uuidString == preset.id }) else {
+            throw PresetIntentError.missing
+        }
+        var config = saved.config
+        config.restartTimer()
+        try await PrismBridgeClient.commit(config)
+        return .result(dialog: "Loaded \(saved.name).")
+    }
+}
+
+struct UpdatePresenceIntent: AppIntent {
+    static var title: LocalizedStringResource = "Update Discord Presence"
+    static var description = IntentDescription("Sets your Prism presence and syncs it to your bridge.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "App or Title")
+    var appTitle: String
+
+    @Parameter(title: "Activity Type", default: .playing)
+    var activityType: IntentActivityType
+
+    @Parameter(title: "Details", default: "")
+    var details: String
+
+    @Parameter(title: "State", default: "")
+    var state: String
+
+    @Parameter(title: "Large Image URL or Asset Key")
+    var largeImage: String?
+
+    @Parameter(title: "Large Image Tooltip")
+    var largeImageText: String?
+
+    @Parameter(title: "Small Image URL or Asset Key")
+    var smallImage: String?
+
+    @Parameter(title: "Small Image Tooltip")
+    var smallImageText: String?
+
+    // Kept so shortcuts built with Prism 1.0 keep working. Timer Mode overrides it.
+    @Parameter(title: "Show Elapsed Timer", default: true)
+    var showElapsedTimer: Bool
+
+    @Parameter(title: "Timer Mode")
+    var timerMode: IntentTimerMode?
+
+    @Parameter(title: "Countdown Minutes")
+    var countdownMinutes: Int?
+
+    @Parameter(title: "Party Size")
+    var partyCurrent: Int?
+
+    @Parameter(title: "Party Maximum")
+    var partyMax: Int?
+
+    @Parameter(title: "Button 1 Label")
+    var button1Label: String?
+
+    @Parameter(title: "Button 1 URL (https)")
+    var button1URL: String?
+
+    @Parameter(title: "Button 2 Label")
+    var button2Label: String?
+
+    @Parameter(title: "Button 2 URL (https)")
+    var button2URL: String?
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        var config = PresenceConfig()
+        config.title = appTitle
+        config.activityType = PrismActivityType(rawValue: activityType.rawValue) ?? .playing
+        config.details = details
+        config.state = state
+        config.largeImage = largeImage ?? ""
+        config.largeImageText = largeImageText ?? ""
+        config.smallImage = smallImage ?? ""
+        config.smallImageText = smallImageText ?? ""
+
+        if let timerMode {
+            config.timerMode = TimerMode(rawValue: timerMode.rawValue) ?? .elapsed
+        } else {
+            config.timerMode = showElapsedTimer ? .elapsed : .off
+        }
+        if let countdownMinutes {
+            config.countdownSeconds = min(max(countdownMinutes, 1), 1439) * 60
+        }
+        if let partyCurrent, let partyMax, partyCurrent > 0, partyMax > 0 {
+            config.partyEnabled = true
+            config.partyCurrent = partyCurrent
+            config.partyMax = partyMax
+        }
+        config.buttons = [
+            PresenceButton(label: button1Label ?? "", url: button1URL ?? ""),
+            PresenceButton(label: button2Label ?? "", url: button2URL ?? "")
+        ].filter { !$0.label.isEmpty || !$0.url.isEmpty }
+
+        config.normalize()
+        config.restartTimer()
+        try await PrismBridgeClient.commit(config)
+        return .result(dialog: "Presence set to \(appTitle).")
+    }
+}
+
+struct ClearPresenceIntent: AppIntent {
+    static var title: LocalizedStringResource = "Clear Discord Presence"
+    static var description = IntentDescription("Resets your Prism presence back to idle.")
+    static var openAppWhenRun: Bool = false
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await PrismBridgeClient.commit(.idle)
+        return .result(dialog: "Cleared Prism presence.")
+    }
+}
+
+struct PrismAppShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: LoadPresetIntent(),
+            phrases: ["Load a preset in \(.applicationName)"],
+            shortTitle: "Load Preset",
+            systemImageName: "square.stack.3d.up"
+        )
+        AppShortcut(
+            intent: UpdatePresenceIntent(),
+            phrases: [
+                "Update presence in \(.applicationName)",
+                "Set status in \(.applicationName)"
+            ],
+            shortTitle: "Update Presence",
+            systemImageName: "sparkles"
+        )
+        AppShortcut(
+            intent: ClearPresenceIntent(),
+            phrases: ["Clear presence in \(.applicationName)"],
+            shortTitle: "Clear Presence",
+            systemImageName: "xmark.circle"
+        )
+    }
+}

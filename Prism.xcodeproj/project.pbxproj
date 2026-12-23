@@ -11,6 +11,19 @@
 		A10000020000000000000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* ContentView.swift */; };
 		A10000030000000000000001 /* DiscordSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* DiscordSyncService.swift */; };
 		A10000040000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* Assets.xcassets */; };
+		A10000050000000000000001 /* PrismIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000060000000000000001 /* PrismIntents.swift */; };
+		A10000100000000000000001 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* Models.swift */; };
+		A10000100001000000000001 /* PrismLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100001000000000001 /* PrismLink.swift */; };
+		A10000100002000000000001 /* PrismStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100002000000000001 /* PrismStorage.swift */; };
+		A10000100003000000000001 /* PrismBridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100003000000000001 /* PrismBridgeClient.swift */; };
+		A10000100004000000000001 /* GlassStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100004000000000001 /* GlassStyle.swift */; };
+		A10000100005000000000001 /* PresencePreviewCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100005000000000001 /* PresencePreviewCard.swift */; };
+		A10000100006000000000001 /* PresenceEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100006000000000001 /* PresenceEditor.swift */; };
+		A10000100007000000000001 /* PresenceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100007000000000001 /* PresenceView.swift */; };
+		A10000100008000000000001 /* PresetsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100008000000000001 /* PresetsView.swift */; };
+		A10000100009000000000001 /* PresetEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100009000000000001 /* PresetEditorView.swift */; };
+		A10000100010000000000001 /* AutomationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100010000000000001 /* AutomationsView.swift */; };
+		A10000100011000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100011000000000001 /* SettingsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -20,6 +33,19 @@
 		B10000030000000000000001 /* DiscordSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscordSyncService.swift; sourceTree = "<group>"; };
 		B10000040000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000050000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000060000000000000001 /* PrismIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrismIntents.swift; sourceTree = "<group>"; };
+		B10000100000000000000001 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		B10000100001000000000001 /* PrismLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrismLink.swift; sourceTree = "<group>"; };
+		B10000100002000000000001 /* PrismStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrismStorage.swift; sourceTree = "<group>"; };
+		B10000100003000000000001 /* PrismBridgeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrismBridgeClient.swift; sourceTree = "<group>"; };
+		B10000100004000000000001 /* GlassStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassStyle.swift; sourceTree = "<group>"; };
+		B10000100005000000000001 /* PresencePreviewCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresencePreviewCard.swift; sourceTree = "<group>"; };
+		B10000100006000000000001 /* PresenceEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresenceEditor.swift; sourceTree = "<group>"; };
+		B10000100007000000000001 /* PresenceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresenceView.swift; sourceTree = "<group>"; };
+		B10000100008000000000001 /* PresetsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresetsView.swift; sourceTree = "<group>"; };
+		B10000100009000000000001 /* PresetEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresetEditorView.swift; sourceTree = "<group>"; };
+		B10000100010000000000001 /* AutomationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationsView.swift; sourceTree = "<group>"; };
+		B10000100011000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -47,6 +73,19 @@
 				B10000010000000000000001 /* PrismApp.swift */,
 				B10000020000000000000001 /* ContentView.swift */,
 				B10000030000000000000001 /* DiscordSyncService.swift */,
+				B10000060000000000000001 /* PrismIntents.swift */,
+				B10000100000000000000001 /* Models.swift */,
+				B10000100001000000000001 /* PrismLink.swift */,
+				B10000100002000000000001 /* PrismStorage.swift */,
+				B10000100003000000000001 /* PrismBridgeClient.swift */,
+				B10000100004000000000001 /* GlassStyle.swift */,
+				B10000100005000000000001 /* PresencePreviewCard.swift */,
+				B10000100006000000000001 /* PresenceEditor.swift */,
+				B10000100007000000000001 /* PresenceView.swift */,
+				B10000100008000000000001 /* PresetsView.swift */,
+				B10000100009000000000001 /* PresetEditorView.swift */,
+				B10000100010000000000001 /* AutomationsView.swift */,
+				B10000100011000000000001 /* SettingsView.swift */,
 				B10000040000000000000001 /* Assets.xcassets */,
 				B10000050000000000000001 /* Info.plist */,
 			);
@@ -133,6 +172,19 @@
 				A10000010000000000000001 /* PrismApp.swift in Sources */,
 				A10000020000000000000001 /* ContentView.swift in Sources */,
 				A10000030000000000000001 /* DiscordSyncService.swift in Sources */,
+				A10000050000000000000001 /* PrismIntents.swift in Sources */,
+				A10000100000000000000001 /* Models.swift in Sources */,
+				A10000100001000000000001 /* PrismLink.swift in Sources */,
+				A10000100002000000000001 /* PrismStorage.swift in Sources */,
+				A10000100003000000000001 /* PrismBridgeClient.swift in Sources */,
+				A10000100004000000000001 /* GlassStyle.swift in Sources */,
+				A10000100005000000000001 /* PresencePreviewCard.swift in Sources */,
+				A10000100006000000000001 /* PresenceEditor.swift in Sources */,
+				A10000100007000000000001 /* PresenceView.swift in Sources */,
+				A10000100008000000000001 /* PresetsView.swift in Sources */,
+				A10000100009000000000001 /* PresetEditorView.swift in Sources */,
+				A10000100010000000000001 /* AutomationsView.swift in Sources */,
+				A10000100011000000000001 /* SettingsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

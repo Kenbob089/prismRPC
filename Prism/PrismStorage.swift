@@ -1,0 +1,115 @@
+import Foundation
+import Security
+
+extension Notification.Name {
+    /// Posted when Shortcuts changes stored data while the app process is alive.
+    static let prismStoreChanged = Notification.Name("prism.storeChanged")
+}
+
+enum PrismStorage {
+    static let bridgeURL = "prism.bridgeBaseURL"
+    static let config = "prism.config.v2"
+    static let presets = "prism.presets.v1"
+    static let lastSync = "prism.lastSync"
+    static let username = "prism.connectedUsername"
+    static let keychainToken = "prism.discord.accessToken"
+
+    static let defaultBridgeURL = "https://prism-bridge.kenbob.workers.dev"
+
+    private static var defaults: UserDefaults { .standard }
+
+    static var savedBridgeURL: String {
+        defaults.string(forKey: bridgeURL)?.nilIfBlank ?? defaultBridgeURL
+    }
+
+    static func loadConfig() -> PresenceConfig {
+        if let data = defaults.data(forKey: config),
+           let decoded = try? JSONDecoder().decode(PresenceConfig.self, from: data) {
+            return decoded
+        }
+        return legacyConfig()
+    }
+
+    static func saveConfig(_ value: PresenceConfig) {
+        if let data = try? JSONEncoder().encode(value) {
+            defaults.set(data, forKey: config)
+        }
+    }
+
+    /// Reads the per-field keys written by Prism 1.0.
+    private static func legacyConfig() -> PresenceConfig {
+        var value = PresenceConfig()
+        value.title = defaults.string(forKey: "prism.activityTitle") ?? "Prism"
+        value.activityType = PrismActivityType(rawValue: defaults.string(forKey: "prism.activityType") ?? "") ?? .playing
+        value.details = defaults.string(forKey: "prism.activityDetails") ?? "Online on iOS"
+        value.state = defaults.string(forKey: "prism.activityState") ?? "Active"
+        value.largeImage = defaults.string(forKey: "prism.largeImage") ?? ""
+        value.largeImageText = defaults.string(forKey: "prism.largeImageText") ?? ""
+        value.smallImage = defaults.string(forKey: "prism.smallImage") ?? ""
+        value.smallImageText = defaults.string(forKey: "prism.smallImageText") ?? ""
+        let elapsed = defaults.object(forKey: "prism.showElapsedTimer") as? Bool ?? true
+        value.timerMode = elapsed ? .elapsed : .off
+        return value
+    }
+
+    static func loadPresets() -> [PresencePreset] {
+        guard let data = defaults.data(forKey: presets) else {
+            // First launch: persist the starters so their IDs stay stable for Shortcuts.
+            let starters = PresencePreset.starter()
+            savePresets(starters)
+            return starters
+        }
+        return (try? JSONDecoder().decode([PresencePreset].self, from: data)) ?? []
+    }
+
+    static func savePresets(_ value: [PresencePreset]) {
+        if let data = try? JSONEncoder().encode(value) {
+            defaults.set(data, forKey: presets)
+        }
+    }
+
+    static func preset(named name: String) -> PresencePreset? {
+        let wanted = name.trimmed.lowercased()
+        return loadPresets().first { $0.name.trimmed.lowercased() == wanted }
+    }
+}
+
+enum PrismKeychain {
+    private static func query(_ key: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: key
+        ]
+    }
+
+    static func save(key: String, value: String) {
+        SecItemDelete(query(key) as CFDictionary)
+        var add = query(key)
+        add[kSecValueData as String] = Data(value.utf8)
+        // Readable while the phone is locked, so automations can still sync.
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    /// Upgrades a token saved by Prism 1.0 to the accessibility level above.
+    static func allowAccessWhileLocked(key: String) {
+        let change: [String: Any] = [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]
+        SecItemUpdate(query(key) as CFDictionary, change as CFDictionary)
+    }
+
+    static func read(key: String) -> String? {
+        var search = query(key)
+        search[kSecReturnData as String] = true
+        search[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func delete(key: String) {
+        SecItemDelete(query(key) as CFDictionary)
+    }
+}

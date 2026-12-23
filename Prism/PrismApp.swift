@@ -9,7 +9,7 @@ struct PrismApp: App {
             ContentView()
                 .environment(syncService)
                 .onOpenURL { url in
-                    syncService.handleCallbackURL(url)
+                    syncService.handleIncomingURL(url)
                 }
         }
     }

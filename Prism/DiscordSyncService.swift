@@ -5,37 +5,39 @@ import Observation
 import Security
 import UIKit
 
+private struct BridgeAuthResponse: Decodable {
+    let accessToken: String?
+    let username: String?
+
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+        case username
+    }
+}
+
 @MainActor
 @Observable
 final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContextProviding {
-    // Discord OAuth2 configuration
     static let clientID = "1585052465496195116"
     static let redirectURI = "prism://OAuthCallback"
     static let callbackScheme = "prism"
 
-    // Optional HTTPS bridge endpoint for exchanging OAuth codes / pushing Rich Presence
-    // Leave blank to use local OAuth preview state until a backend bridge is deployed.
+    var config: PresenceConfig {
+        didSet { PrismStorage.saveConfig(config) }
+    }
+
+    var presets: [PresencePreset] {
+        didSet { PrismStorage.savePresets(presets) }
+    }
+
     var bridgeBaseURL: String {
-        didSet { UserDefaults.standard.set(bridgeBaseURL, forKey: Keys.bridgeURL) }
+        didSet { UserDefaults.standard.set(bridgeBaseURL, forKey: PrismStorage.bridgeURL) }
     }
 
-    // Presence fields
-    var activityTitle: String {
-        didSet { UserDefaults.standard.set(activityTitle, forKey: Keys.activityTitle) }
-    }
-    var activityDetails: String {
-        didSet { UserDefaults.standard.set(activityDetails, forKey: Keys.activityDetails) }
-    }
-    var activityState: String {
-        didSet { UserDefaults.standard.set(activityState, forKey: Keys.activityState) }
-    }
-
-    // Connection state
-    private(set) var isConnected: Bool = false
-    private(set) var isBusy: Bool = false
+    private(set) var isConnected = false
+    private(set) var isBusy = false
     private(set) var connectedUsername: String?
-    private(set) var lastAuthCode: String?
-    private(set) var statusMessage: String = "Not connected to Discord."
+    private(set) var statusMessage = "Not connected"
     private(set) var lastError: String?
     private(set) var lastSyncDate: Date?
 
@@ -43,30 +45,145 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     private var pendingCodeVerifier: String?
     private var pendingState: String?
 
-    private enum Keys {
-        static let bridgeURL = "prism.bridgeBaseURL"
-        static let activityTitle = "prism.activityTitle"
-        static let activityDetails = "prism.activityDetails"
-        static let activityState = "prism.activityState"
-        static let username = "prism.connectedUsername"
-        static let keychainToken = "prism.discord.accessToken"
+    /// Presets with favorites first, otherwise in saved order.
+    var sortedPresets: [PresencePreset] {
+        presets.filter(\.isFavorite) + presets.filter { !$0.isFavorite }
     }
 
     override init() {
-        self.bridgeBaseURL = UserDefaults.standard.string(forKey: Keys.bridgeURL) ?? ""
-        self.activityTitle = UserDefaults.standard.string(forKey: Keys.activityTitle) ?? "Prism"
-        self.activityDetails = UserDefaults.standard.string(forKey: Keys.activityDetails) ?? "Online on iOS"
-        self.activityState = UserDefaults.standard.string(forKey: Keys.activityState) ?? "Active"
-        self.connectedUsername = UserDefaults.standard.string(forKey: Keys.username)
+        config = PrismStorage.loadConfig()
+        presets = PrismStorage.loadPresets()
+        bridgeBaseURL = PrismStorage.savedBridgeURL
         super.init()
+        PrismKeychain.allowAccessWhileLocked(key: PrismStorage.keychainToken)
+        refreshAccount()
+    }
 
-        if KeychainHelper.read(key: Keys.keychainToken) != nil {
-            self.isConnected = true
-            self.statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord."
+    func reload() {
+        config = PrismStorage.loadConfig()
+        presets = PrismStorage.loadPresets()
+        refreshAccount()
+    }
+
+    private func refreshAccount() {
+        connectedUsername = UserDefaults.standard.string(forKey: PrismStorage.username)
+        lastSyncDate = UserDefaults.standard.object(forKey: PrismStorage.lastSync) as? Date
+        isConnected = PrismKeychain.read(key: PrismStorage.keychainToken) != nil
+        if isConnected {
+            statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
+        } else {
+            statusMessage = "Not connected"
         }
     }
 
-    // MARK: - ASWebAuthenticationPresentationContextProviding
+    // MARK: - Presence
+
+    func sync() async {
+        lastError = nil
+        isBusy = true
+        defer { isBusy = false }
+
+        var updated = config
+        updated.ensureTimerRunning()
+        config = updated
+
+        do {
+            try await PrismBridgeClient.push(updated.payload(), bridgeURL: bridgeBaseURL)
+            lastSyncDate = Date()
+            statusMessage = "Saved to bridge"
+        } catch BridgeError.sessionExpired {
+            disconnect()
+            lastError = BridgeError.sessionExpired.localizedDescription
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = "Sync failed"
+        }
+    }
+
+    func activate(_ preset: PresencePreset) {
+        var next = preset.config
+        next.restartTimer()
+        config = next
+        Task { await sync() }
+    }
+
+    func clearPresence() {
+        config = .idle
+        Task { await sync() }
+    }
+
+    func restartTimer() {
+        config.restartTimer()
+        Task { await sync() }
+    }
+
+    // MARK: - Presets
+
+    func upsert(_ preset: PresencePreset) {
+        var value = preset
+        value.name = uniqueName(value.name, excluding: value.id)
+        value.config.timerStartedAt = nil
+        if let index = presets.firstIndex(where: { $0.id == value.id }) {
+            presets[index] = value
+        } else {
+            presets.append(value)
+        }
+    }
+
+    func duplicate(_ preset: PresencePreset) {
+        var copy = preset
+        copy.id = UUID()
+        copy.isFavorite = false
+        upsert(copy)
+    }
+
+    func delete(_ preset: PresencePreset) {
+        presets.removeAll { $0.id == preset.id }
+    }
+
+    func toggleFavorite(_ preset: PresencePreset) {
+        guard let index = presets.firstIndex(where: { $0.id == preset.id }) else { return }
+        presets[index].isFavorite.toggle()
+    }
+
+    /// Names are how Shortcuts and URLs find presets, so keep them distinct.
+    private func uniqueName(_ name: String, excluding id: UUID) -> String {
+        let base = name.trimmed.isEmpty ? "Preset" : name.trimmed
+        let taken = Set(presets.filter { $0.id != id }.map { $0.name.lowercased() })
+        var candidate = base
+        var number = 2
+        while taken.contains(candidate.lowercased()) {
+            candidate = "\(base) \(number)"
+            number += 1
+        }
+        return candidate
+    }
+
+    // MARK: - Incoming URLs
+
+    func handleIncomingURL(_ url: URL) {
+        switch PrismLink.parse(url) {
+        case .update(let params):
+            var next = config
+            PrismLink.apply(params, to: &next)
+            config = next
+            Task { await sync() }
+        case .preset(let name):
+            if let preset = PrismStorage.preset(named: name) {
+                activate(preset)
+            } else {
+                lastError = "No preset named \"\(name)\"."
+            }
+        case .clear:
+            clearPresence()
+        case .oauthCallback:
+            handleCallbackURL(url)
+        case nil:
+            break
+        }
+    }
+
+    // MARK: - OAuth2 Sign In (PKCE)
 
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         MainActor.assumeIsolated {
@@ -76,17 +193,14 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         }
     }
 
-    // MARK: - OAuth2 Sign In (PKCE)
-
     func connectDiscord() {
         lastError = nil
         isBusy = true
         statusMessage = "Opening Discord sign-in..."
 
-        let verifier = Self.generateCodeVerifier()
-        let challenge = Self.codeChallenge(for: verifier)
-        let state = Self.generateState()
-
+        let verifier = Self.randomURLSafeString(byteCount: 32)
+        let state = Self.randomURLSafeString(byteCount: 16)
+        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URLEncodedString()
         pendingCodeVerifier = verifier
         pendingState = state
 
@@ -103,7 +217,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
         guard let authURL = components.url else {
             isBusy = false
-            lastError = "Could not construct Discord authorization URL."
+            lastError = "Could not construct the Discord sign-in URL."
             return
         }
 
@@ -116,20 +230,18 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
                 self.isBusy = false
                 if let error {
                     if (error as NSError).code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
-                        self.statusMessage = "Sign-in canceled."
+                        self.statusMessage = "Sign-in canceled"
                     } else {
                         self.lastError = error.localizedDescription
-                        self.statusMessage = "Sign-in failed."
+                        self.statusMessage = "Sign-in failed"
                     }
                     return
                 }
-
-                guard let callbackURL else {
-                    self.lastError = "Missing callback URL from Discord."
-                    return
+                if let callbackURL {
+                    self.handleCallbackURL(callbackURL)
+                } else {
+                    self.lastError = "Discord did not return a callback."
                 }
-
-                self.handleCallbackURL(callbackURL)
             }
         }
 
@@ -139,193 +251,79 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
         if !session.start() {
             isBusy = false
-            lastError = "Unable to start authentication session."
+            lastError = "Unable to start the sign-in session."
         }
     }
 
-    func handleCallbackURL(_ url: URL) {
-        guard url.scheme?.lowercased() == Self.callbackScheme else { return }
+    private func handleCallbackURL(_ url: URL) {
+        let items = PrismLink.queryItems(url)
 
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            lastError = "Invalid callback URL."
+        // Only accept a callback that answers a sign-in this app started.
+        guard let expected = pendingState, items["state"] == expected,
+              let verifier = pendingCodeVerifier else { return }
+        pendingState = nil
+        pendingCodeVerifier = nil
+
+        if let message = items["error_description"] ?? items["error"] {
+            lastError = message
+            statusMessage = "Discord returned an error"
             return
         }
-
-        let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
-
-        if let errorDesc = items["error_description"] ?? items["error"] {
-            lastError = errorDesc
-            statusMessage = "Discord returned an error."
-            return
-        }
-
-        if let expectedState = pendingState, let returnedState = items["state"], returnedState != expectedState {
-            lastError = "OAuth state mismatch. Please try connecting again."
-            statusMessage = "Sign-in rejected."
-            return
-        }
-
         guard let code = items["code"], !code.isEmpty else {
-            lastError = "No authorization code found in callback."
+            lastError = "No authorization code in the callback."
             return
         }
+        Task { await exchange(code: code, verifier: verifier) }
+    }
 
-        lastAuthCode = code
-        lastError = nil
+    private func exchange(code: String, verifier: String) async {
+        isBusy = true
+        defer { isBusy = false }
 
-        let trimmedBridge = bridgeBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedBridge.isEmpty {
-            Task { await exchangeCodeWithBridge(code: code, bridgeURLString: trimmedBridge) }
-        } else {
-            isConnected = true
-            statusMessage = "Authorized with Discord. Add a bridge URL to exchange the token and sync live presence."
+        do {
+            var request = URLRequest(url: try PrismBridgeClient.endpoint("auth/exchange", base: bridgeBaseURL))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: [
+                "code": code,
+                "redirect_uri": Self.redirectURI,
+                "code_verifier": verifier
+            ])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200...299).contains(status),
+                  let decoded = try? JSONDecoder().decode(BridgeAuthResponse.self, from: data),
+                  let token = decoded.accessToken else {
+                lastError = "Token exchange failed (HTTP \(status))."
+                statusMessage = "Sign-in failed"
+                return
+            }
+            PrismKeychain.save(key: PrismStorage.keychainToken, value: token)
+            if let username = decoded.username {
+                UserDefaults.standard.set(username, forKey: PrismStorage.username)
+            }
+            refreshAccount()
+        } catch {
+            lastError = error.localizedDescription
+            statusMessage = "Could not reach the bridge"
         }
     }
 
     func disconnect() {
-        KeychainHelper.delete(key: Keys.keychainToken)
-        UserDefaults.standard.removeObject(forKey: Keys.username)
-        isConnected = false
-        connectedUsername = nil
-        lastAuthCode = nil
+        PrismKeychain.delete(key: PrismStorage.keychainToken)
+        UserDefaults.standard.removeObject(forKey: PrismStorage.username)
         pendingCodeVerifier = nil
         pendingState = nil
         lastError = nil
-        statusMessage = "Disconnected from Discord."
+        refreshAccount()
     }
 
-    // MARK: - Bridge Calls
-
-    private func exchangeCodeWithBridge(code: String, bridgeURLString: String) async {
-        guard let url = URL(string: bridgeURLString)?.appendingPathComponent("auth/exchange") else {
-            lastError = "Invalid bridge URL."
-            return
-        }
-
-        isBusy = true
-        defer { isBusy = false }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        let payload: [String: String] = [
-            "code": code,
-            "redirect_uri": Self.redirectURI,
-            "code_verifier": pendingCodeVerifier ?? ""
-        ]
-
-        do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                lastError = "Bridge token exchange failed."
-                return
-            }
-
-            if let decoded = try? JSONDecoder().decode(BridgeAuthResponse.self, from: data) {
-                if let token = decoded.accessToken {
-                    KeychainHelper.save(key: Keys.keychainToken, value: token)
-                }
-                if let username = decoded.username {
-                    connectedUsername = username
-                    UserDefaults.standard.set(username, forKey: Keys.username)
-                }
-                isConnected = true
-                statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected via bridge."
-            }
-        } catch {
-            lastError = error.localizedDescription
-            statusMessage = "Could not reach bridge server."
-        }
-    }
-
-    func syncPresence() async {
-        lastError = nil
-        let trimmedBridge = bridgeBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmedBridge.isEmpty else {
-            lastError = "Enter your bridge server URL in Settings before syncing presence."
-            return
-        }
-
-        guard let url = URL(string: trimmedBridge)?.appendingPathComponent("presence/update") else {
-            lastError = "Invalid bridge URL."
-            return
-        }
-
-        isBusy = true
-        defer { isBusy = false }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token = KeychainHelper.read(key: Keys.keychainToken) {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-
-        let payload = PresencePayload(
-            title: activityTitle,
-            details: activityDetails,
-            state: activityState,
-            updatedAt: ISO8601DateFormatter().string(from: Date())
-        )
-
-        do {
-            request.httpBody = try JSONEncoder().encode(payload)
-            let (_, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                lastError = "Presence sync rejected by bridge."
-                return
-            }
-            lastSyncDate = Date()
-            statusMessage = "Presence synced."
-        } catch {
-            lastError = error.localizedDescription
-            statusMessage = "Sync failed."
-        }
-    }
-
-    // MARK: - PKCE Helpers
-
-    private static func generateCodeVerifier() -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        return Data(bytes).base64URLEncodedString()
-    }
-
-    private static func codeChallenge(for verifier: String) -> String {
-        let digest = SHA256.hash(data: Data(verifier.utf8))
-        return Data(digest).base64URLEncodedString()
-    }
-
-    private static func generateState() -> String {
-        var bytes = [UInt8](repeating: 0, count: 16)
+    private static func randomURLSafeString(byteCount: Int) -> String {
+        var bytes = [UInt8](repeating: 0, count: byteCount)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
         return Data(bytes).base64URLEncodedString()
     }
 }
-
-// MARK: - Supporting Models
-
-struct PresencePayload: Codable {
-    let title: String
-    let details: String
-    let state: String
-    let updatedAt: String
-}
-
-struct BridgeAuthResponse: Codable {
-    let accessToken: String?
-    let username: String?
-
-    enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token"
-        case username
-    }
-}
-
-// MARK: - Base64URL Helper
 
 private extension Data {
     func base64URLEncodedString() -> String {
@@ -333,45 +331,5 @@ private extension Data {
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
-    }
-}
-
-// MARK: - Minimal Keychain Helper
-
-private enum KeychainHelper {
-    static func save(key: String, value: String) {
-        let data = Data(value.utf8)
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key
-        ]
-        SecItemDelete(query as CFDictionary)
-
-        var addQuery = query
-        addQuery[kSecValueData as String] = data
-        SecItemAdd(addQuery as CFDictionary, nil)
-    }
-
-    static func read(key: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else {
-            return nil
-        }
-        return String(data: data, encoding: .utf8)
-    }
-
-    static func delete(key: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccount as String: key
-        ]
-        SecItemDelete(query as CFDictionary)
     }
 }
