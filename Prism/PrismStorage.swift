@@ -11,7 +11,7 @@ enum PrismStorage {
     static let config = "prism.config.v2"
     static let presets = "prism.presets.v1"
     static let lastSync = "prism.lastSync"
-    static let username = "prism.connectedUsername"
+    static let profileKey = "prism.discord.profile"
     static let keychainTokens = "prism.discord.tokens"
     static let oldKeychainToken = "prism.discord.accessToken"
 
@@ -37,6 +37,11 @@ enum PrismStorage {
         set { defaults.set(newValue, forKey: session) }
     }
 
+    static var profile: DiscordProfile? {
+        get { defaults.data(forKey: profileKey).flatMap { try? JSONDecoder().decode(DiscordProfile.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: profileKey) }
+    }
+
     static func markSynced() {
         defaults.set(Date(), forKey: lastSync)
     }
@@ -44,7 +49,7 @@ enum PrismStorage {
     static func signOut() {
         tokens = nil
         sessionToken = nil
-        defaults.removeObject(forKey: username)
+        profile = nil
     }
 
     static func loadConfig() -> PresenceConfig {

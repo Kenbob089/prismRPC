@@ -29,6 +29,20 @@ struct DiscordTokens: Codable {
     var expiresAt: Date
 }
 
+struct DiscordProfile: Codable, Equatable {
+    var id: String
+    var name: String
+    var avatar: String?
+
+    var avatarURL: URL? {
+        if let avatar {
+            return URL(string: "https://cdn.discordapp.com/avatars/\(id)/\(avatar).png?size=128")
+        }
+        let index = ((UInt64(id) ?? 0) >> 22) % 6
+        return URL(string: "https://cdn.discordapp.com/embed/avatars/\(index).png")
+    }
+}
+
 struct DiscordActivity: Encodable, Equatable {
     struct Timestamps: Encodable, Equatable {
         var start: String?
@@ -127,7 +141,7 @@ actor DiscordAPI {
 
     // MARK: Sign in
 
-    func signIn(code: String, verifier: String) async throws -> String? {
+    func signIn(code: String, verifier: String) async throws {
         let tokens = try await requestTokens([
             "grant_type": "authorization_code",
             "code": code,
@@ -135,14 +149,22 @@ actor DiscordAPI {
             "code_verifier": verifier
         ])
         store(tokens)
+        try? await refreshProfile()
+    }
 
+    /// Name and picture of the signed-in account. The identify scope covers this.
+    func refreshProfile() async throws {
         struct User: Decodable {
+            let id: String
             let username: String
             let global_name: String?
+            let avatar: String?
         }
-        let (data, status) = try await send("users/@me", method: "GET", token: tokens.access)
-        guard status == 200, let user = try? JSONDecoder().decode(User.self, from: data) else { return nil }
-        return user.global_name ?? user.username
+        let token = try await accessToken()
+        let (data, status) = try await send("users/@me", method: "GET", token: token)
+        guard status == 200 else { throw failure(status, data) }
+        let user = try JSONDecoder().decode(User.self, from: data)
+        PrismStorage.profile = DiscordProfile(id: user.id, name: user.global_name ?? user.username, avatar: user.avatar)
     }
 
     // MARK: Presence

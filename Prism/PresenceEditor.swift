@@ -3,6 +3,8 @@ import SwiftUI
 /// The full set of RPC controls, shared by the Presence tab and the preset editor.
 struct PresenceEditor: View {
     @Binding var config: PresenceConfig
+    var onAppPicked: (() -> Void)? = nil
+    @State var searching = false
 
     var body: some View {
         activityCard
@@ -14,6 +16,14 @@ struct PresenceEditor: View {
 
     private var activityCard: some View {
         GlassCard("Activity", icon: "text.bubble.fill") {
+            Button {
+                searching = true
+            } label: {
+                Label("Find an app", systemImage: "magnifyingglass")
+                    .frame(maxWidth: .infinity)
+                    .prismField()
+            }
+            .buttonStyle(.plain)
             TextField("App or title", text: $config.title).prismField()
             Picker("Activity type", selection: $config.activityType) {
                 ForEach(PrismActivityType.allCases) { type in
@@ -23,6 +33,15 @@ struct PresenceEditor: View {
             .pickerStyle(.segmented)
             TextField("Details", text: $config.details).prismField()
             TextField("State", text: $config.state).prismField()
+        }
+        .sheet(isPresented: $searching) {
+            AppSearchSheet { app in
+                var next = config
+                AppCatalog.use(app, in: &next)
+                config = next
+                onAppPicked?()
+            }
+            .prismAppearance()
         }
     }
 

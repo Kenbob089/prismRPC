@@ -21,6 +21,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     private(set) var isConnected = false
     private(set) var isBusy = false
     private(set) var connectedUsername: String?
+    private(set) var avatarURL: URL?
     private(set) var statusMessage = "Not connected"
     private(set) var lastError: String?
     private(set) var lastSyncDate: Date?
@@ -49,7 +50,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     }
 
     private func refreshAccount() {
-        connectedUsername = UserDefaults.standard.string(forKey: PrismStorage.username)
+        connectedUsername = PrismStorage.profile?.name
+        avatarURL = PrismStorage.profile?.avatarURL
         lastSyncDate = UserDefaults.standard.object(forKey: PrismStorage.lastSync) as? Date
         isConnected = PrismStorage.tokens != nil
         if isConnected {
@@ -106,6 +108,33 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     func restartTimer() {
         config.restartTimer()
         Task { await sync() }
+    }
+
+    /// Puts an app picked from search on the profile.
+    func show(_ app: AppInfo) {
+        var next = PresenceConfig()
+        AppCatalog.use(app, in: &next)
+        next.restartTimer()
+        config = next
+        Task { await sync() }
+    }
+
+    func refreshProfile() async {
+        guard isConnected else { return }
+        try? await DiscordAPI.shared.refreshProfile()
+        refreshAccount()
+    }
+
+    /// Gives presets named after an app that app's icon.
+    func fillPresetIcons() async {
+        for preset in presets where preset.config.largeImage.trimmed.isEmpty
+            && !["idle", "gaming", "prism", "new preset"].contains(preset.name.lowercased()) {
+            guard let app = await AppCatalog.lookup(preset.name),
+                  let index = presets.firstIndex(where: { $0.id == preset.id }),
+                  presets[index].config.largeImage.trimmed.isEmpty else { continue }
+            presets[index].config.largeImage = app.iconURL
+            presets[index].config.largeImageText = app.shortName
+        }
     }
 
     // MARK: - Presets
@@ -274,9 +303,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         defer { isBusy = false }
 
         do {
-            if let name = try await DiscordAPI.shared.signIn(code: code, verifier: verifier) {
-                UserDefaults.standard.set(name, forKey: PrismStorage.username)
-            }
+            try await DiscordAPI.shared.signIn(code: code, verifier: verifier)
             refreshAccount()
         } catch {
             lastError = error.localizedDescription

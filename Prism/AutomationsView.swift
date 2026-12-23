@@ -2,76 +2,148 @@ import AppIntents
 import SwiftUI
 import UIKit
 
+private struct Recipe: Identifiable {
+    let id: String
+    let title: String
+    let summary: String
+    let steps: [String]
+
+    static let all = [
+        Recipe(id: "any", title: "1. Show whatever app you open", summary: "Start here. One automation covers many apps.", steps: [
+            "Tap Open Shortcuts below, go to Automation, then tap +.",
+            "Choose App, then Choose, and tick every app you want shown.",
+            "Tick Is Opened only, select Run Immediately, then tap Next and New Blank Automation.",
+            "Search for Prism and add Set Status to App.",
+            "Tap the App field in that action and choose Shortcut Input.",
+            "Tap Done. Open one of those apps to try it."
+        ]),
+        Recipe(id: "close", title: "2. Clear it when you leave", summary: "Optional.", steps: [
+            "Make another App automation with the same apps.",
+            "Tick Is Closed only and select Run Immediately.",
+            "Add Clear Discord Presence.",
+            "If switching between two listed apps clears your status, turn this one off."
+        ]),
+        Recipe(id: "alive", title: "3. Keep it past 20 minutes", summary: "Optional.", steps: [
+            "In an automation for another event, such as Charger or Wi-Fi, add Keep Prism Presence Alive.",
+            "Don't put it before Set Status to App, which already renews."
+        ]),
+        Recipe(id: "custom", title: "4. Custom text for an app", summary: "No extra automation needed.", steps: [
+            "In the Presets tab, make a preset with exactly the app's name.",
+            "Set its details, buttons, images or activity type.",
+            "Set Status to App now uses your preset for that app."
+        ])
+    ]
+}
+
 struct AutomationsView: View {
     @Environment(DiscordSyncService.self) var syncService
     @Environment(\.prismAccent) var accent
     @Environment(\.prismOnAccent) var onAccent
+    @Environment(\.openURL) var openURL
     @AppStorage(AppearanceKey.developer) var showDeveloper = false
+    @AppStorage("prism.setup.done") var done = ""
+    @State var expanded: String? = "any"
+    @State var testing = false
     @State var copied: String?
-
-    private let openSteps = [
-        "Open Shortcuts, go to Automation and tap +.",
-        "Choose App, pick the app (for example Spotify) and tick Is Opened.",
-        "Select Run Immediately, then tap Next.",
-        "Add the action Load Prism Preset and choose a preset.",
-        "For closing, repeat with Is Closed and add Clear Discord Presence."
-    ]
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    setupCard
-                    presetLinksCard
-                    referenceCard
+                    startCard
+                    ForEach(Recipe.all) { recipe in
+                        recipeCard(recipe)
+                    }
+                    linksCard
                 }
                 .padding(16)
             }
             .background { PrismBackground() }
             .navigationTitle("Automations")
+            .sheet(isPresented: $testing) {
+                AppSearchSheet { app in syncService.show(app) }
+                    .prismAppearance()
+            }
         }
     }
 
-    private var setupCard: some View {
-        GlassCard("Setup guide", icon: "list.number") {
-            ForEach(Array(openSteps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("\(index + 1)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(onAccent)
-                        .frame(width: 22, height: 22)
-                        .background(accent, in: Circle())
-                    Text(step).font(.subheadline)
-                }
+    private var startCard: some View {
+        GlassCard("Before you start", icon: "checklist") {
+            Label(syncService.isConnected ? "Discord connected" : "Connect Discord on the Presence tab",
+                  systemImage: syncService.isConnected ? "checkmark.circle.fill" : "circle")
+                .font(.subheadline)
+            Button("Send a test status") { testing = true }
+                .disabled(!syncService.isConnected)
+            if let error = syncService.lastError {
+                Text(error).font(.footnote).foregroundStyle(.red)
             }
-            Text("Discord drops a presence after 20 minutes. To renew it, add Keep Prism Presence Alive to other automations, or open Prism.")
+            Text("iOS only lets you create automations yourself in Shortcuts, so follow the steps below.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+            Button {
+                if let url = URL(string: "shortcuts://") { openURL(url) }
+            } label: {
+                Label("Open Shortcuts", systemImage: "arrow.up.forward.app")
+            }
+            .buttonStyle(PrismButtonStyle())
             ShortcutsLink()
         }
     }
 
-    private var presetLinksCard: some View {
-        GlassCard("Preset links", icon: "doc.on.doc.fill") {
-            Text("The Prism actions run in the background. These links open Prism, so use them for Home Screen buttons rather than app automations.")
+    private func recipeCard(_ recipe: Recipe) -> some View {
+        let finished = done.split(separator: ",").contains(Substring(recipe.id))
+        return GlassCard {
+            Button {
+                expanded = expanded == recipe.id ? nil : recipe.id
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(recipe.title).font(.headline)
+                        Text(recipe.summary).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: finished ? "checkmark.circle.fill" : (expanded == recipe.id ? "chevron.up" : "chevron.down"))
+                }
+                .foregroundStyle(.primary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if expanded == recipe.id {
+                ForEach(Array(recipe.steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(index + 1)")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(onAccent)
+                            .frame(width: 22, height: 22)
+                            .background(accent, in: Circle())
+                        Text(step).font(.subheadline)
+                    }
+                }
+                Button(finished ? "Mark as not done" : "I've done this") {
+                    var ids = done.split(separator: ",").map(String.init)
+                    if finished {
+                        ids.removeAll { $0 == recipe.id }
+                    } else {
+                        ids.append(recipe.id)
+                        expanded = nil
+                    }
+                    done = ids.joined(separator: ",")
+                }
+                .font(.subheadline.weight(.semibold))
+            }
+        }
+    }
+
+    private var linksCard: some View {
+        GlassCard("Home Screen links", icon: "doc.on.doc.fill") {
+            Text("These links open Prism and switch status. Tap to copy.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             ForEach(syncService.sortedPresets) { preset in
                 copyRow(preset.name, value: PrismLink.presetURL(name: preset.name))
             }
-            copyRow("Current presence", value: PrismLink.updateURL(for: syncService.config))
             copyRow("Clear presence", value: "prism://clear")
-        }
-    }
-
-    private var referenceCard: some View {
-        GlassCard("URL parameters", icon: "curlybraces") {
-            Text("prism://update changes only what you include:")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Text("title, type, details, state, largeImage, largeImageText, smallImage, smallImageText, timer (none, elapsed, countdown), duration (seconds) or minutes, partyCurrent, partyMax, button1Label, button1URL, button2Label, button2URL")
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
         }
     }
 

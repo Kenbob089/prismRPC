@@ -14,7 +14,9 @@ struct PresenceView: View {
                 VStack(spacing: compact ? 10 : 16) {
                     connectionCard
                     PresencePreviewCard(config: service.config)
-                    PresenceEditor(config: $service.config)
+                    PresenceEditor(config: $service.config) {
+                        Task { await syncService.sync() }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
@@ -41,9 +43,13 @@ struct PresenceView: View {
     private var connectionCard: some View {
         GlassCard {
             HStack(spacing: 10) {
-                Circle()
-                    .fill(syncService.isConnected ? Color.green : Color.secondary)
-                    .frame(width: 10, height: 10)
+                if let url = syncService.avatarURL {
+                    PresenceArtwork(raw: url.absoluteString, side: 36, radius: 18, fallback: "person.fill")
+                } else {
+                    Circle()
+                        .fill(syncService.isConnected ? Color.green : Color.secondary)
+                        .frame(width: 10, height: 10)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(syncService.statusMessage)
                         .font(.subheadline.weight(.semibold))

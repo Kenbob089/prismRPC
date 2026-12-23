@@ -35,6 +35,7 @@ struct PresetsView: View {
             }
             .background { PrismBackground() }
             .navigationTitle("Presets")
+            .task { await syncService.fillPresetIcons() }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
@@ -66,11 +67,15 @@ struct PresetsView: View {
         let symbol = mono ? Color.primary : Color(hex: preset.colorHex).readableForeground
         return GlassCard {
             HStack(alignment: .top) {
-                Image(systemName: preset.icon)
-                    .font(.title3)
-                    .foregroundStyle(symbol)
-                    .frame(width: 44, height: 44)
-                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                if case .secureURL = ImageReference(preset.config.largeImage) {
+                    PresenceArtwork(raw: preset.config.largeImage, side: 44, radius: 11, fallback: preset.icon)
+                } else {
+                    Image(systemName: preset.icon)
+                        .font(.title3)
+                        .foregroundStyle(symbol)
+                        .frame(width: 44, height: 44)
+                        .background(color.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
                 Spacer()
                 if preset.isFavorite {
                     Image(systemName: "star.fill")

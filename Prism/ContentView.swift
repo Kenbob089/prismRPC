@@ -17,6 +17,7 @@ struct ContentView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
         }
         .prismAppearance()
+        .task(id: syncService.isConnected) { await syncService.refreshProfile() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 syncService.reload()

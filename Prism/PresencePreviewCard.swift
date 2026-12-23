@@ -31,11 +31,16 @@ struct PresencePreviewCard: View {
 
     private var profileHeader: some View {
         HStack(spacing: 10) {
-            Image(systemName: "person.fill")
-                .font(.title3)
-                .foregroundStyle(Self.muted)
+            AsyncImage(url: syncService.avatarURL) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                Image(systemName: "person.fill")
+                    .font(.title3)
+                    .foregroundStyle(Self.muted)
+            }
                 .frame(width: 44, height: 44)
-                .background(Self.control, in: Circle())
+                .background(Self.control)
+                .clipShape(Circle())
                 .overlay(alignment: .bottomTrailing) {
                     Circle()
                         .fill(Self.live)
@@ -166,9 +171,18 @@ struct PresencePreviewCard: View {
             let text = config.timerMode == .countdown
                 ? "\(Self.clock(max(0, total - passed))) left"
                 : "\(Self.clock(passed)) elapsed"
-            Label(text, systemImage: "gamecontroller.fill")
+            Label(text, systemImage: timerIcon)
                 .font(.caption.monospacedDigit().weight(.medium))
                 .foregroundStyle(Self.live)
+        }
+    }
+
+    private var timerIcon: String {
+        switch config.activityType {
+        case .playing: return "gamecontroller.fill"
+        case .listening: return "music.note"
+        case .watching: return "tv.fill"
+        case .competing: return "trophy.fill"
         }
     }
 

@@ -99,6 +99,35 @@ struct LoadPresetIntent: AppIntent {
     }
 }
 
+struct SetAppStatusIntent: AppIntent {
+    static var title: LocalizedStringResource = "Set Status to App"
+    static var description = IntentDescription("Shows an app as your status, with its icon and activity type.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "App")
+    var app: String
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        var config: PresenceConfig
+        if let preset = PrismStorage.preset(named: app) {
+            config = preset.config
+            if config.largeImage.trimmed.isEmpty, let found = await AppCatalog.lookup(app) {
+                config.largeImage = found.iconURL
+            }
+        } else {
+            config = PresenceConfig()
+            if let found = await AppCatalog.lookup(app) {
+                AppCatalog.use(found, in: &config)
+            }
+            config.title = app
+            config.largeImageText = app
+        }
+        config.restartTimer()
+        try await DiscordAPI.commit(config)
+        return .result(dialog: "Now showing \(app).")
+    }
+}
+
 struct UpdatePresenceIntent: AppIntent {
     static var title: LocalizedStringResource = "Update Discord Presence"
     static var description = IntentDescription("Sets your Prism presence and shows it on your Discord profile.")
@@ -185,6 +214,9 @@ struct UpdatePresenceIntent: AppIntent {
             PresenceButton(label: button2Label ?? "", url: button2URL ?? "")
         ].filter { !$0.label.isEmpty || !$0.url.isEmpty }
 
+        if AppCatalog.needsIcon(config.largeImage, title: appTitle) {
+            config.largeImage = await AppCatalog.lookup(appTitle)?.iconURL ?? ""
+        }
         config.normalize()
         config.restartTimer()
         try await DiscordAPI.commit(config)
@@ -218,6 +250,12 @@ struct RefreshPresenceIntent: AppIntent {
 
 struct PrismAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: SetAppStatusIntent(),
+            phrases: ["Set my status to an app in \(.applicationName)"],
+            shortTitle: "Set Status to App",
+            systemImageName: "app.badge"
+        )
         AppShortcut(
             intent: LoadPresetIntent(),
             phrases: ["Load a preset in \(.applicationName)"],
