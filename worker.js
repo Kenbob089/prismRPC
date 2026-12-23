@@ -5,6 +5,8 @@
 //   DISCORD_CLIENT_SECRET  secret, required by Discord for confidential apps
 //   PRISM_KV               KV namespace binding. Strongly recommended: without it
 //                          presence lives in memory and is lost on Worker restarts.
+//   COMPANION_KEY          secret, optional. Lets the PC companion read your presence.
+//   COMPANION_USER_ID      secret, optional. Your Discord user ID.
 
 const DEFAULT_CLIENT_ID = "1585052465496195116";
 const REDIRECT_URI = "prism://OAuthCallback";
@@ -23,7 +25,7 @@ const CORS = {
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...CORS },
   });
 }
 
@@ -110,6 +112,21 @@ async function load(env, userId) {
   return memory.get(keyFor(userId)) ?? null;
 }
 
+function sameSecret(a, b) {
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i % b.length);
+  return diff === 0;
+}
+
+// Read-only access for the PC companion, limited to one user's record.
+async function companion(request, env) {
+  if (!env.COMPANION_KEY || !env.COMPANION_USER_ID) return json({ error: "companion_not_configured" }, 503);
+  const header = request.headers.get("Authorization") || "";
+  if (!sameSecret(header, `Bearer ${env.COMPANION_KEY}`)) return json({ error: "invalid_key" }, 401);
+  const presence = await load(env, String(env.COMPANION_USER_ID).trim());
+  return presence ? json(presence) : json({ error: "no_presence" }, 404);
+}
+
 async function exchange(request, env) {
   const body = await readJSON(request);
   const code = str(body?.code, 512);
@@ -157,6 +174,7 @@ export default {
       if (route === "GET /") {
         return json({ status: "ok", service: "prism-bridge", persistent: Boolean(env.PRISM_KV) });
       }
+      if (route === "GET /presence/companion") return await companion(request, env);
       if (route === "POST /auth/exchange") return await exchange(request, env);
 
       if (route === "POST /presence/update") {

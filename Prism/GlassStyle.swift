@@ -9,7 +9,7 @@ enum AppearanceKey {
     static let compact = "prism.ui.compact"
     static let developer = "prism.ui.showDeveloper"
 
-    static let defaultAccent = "#6E6BFF"
+    static let defaultAccent = "mono"
     static let defaultRadius = 22.0
 }
 
@@ -29,6 +29,17 @@ enum AppTheme: String, CaseIterable, Identifiable {
 }
 
 extension Color {
+    /// White in dark mode, black in light mode.
+    static let prismMono = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .white : .black })
+
+    init(accent: String) {
+        if accent == AppearanceKey.defaultAccent {
+            self = Color.prismMono
+        } else {
+            self.init(hex: accent)
+        }
+    }
+
     init(hex: String) {
         var value: UInt64 = 0
         Scanner(string: hex.replacingOccurrences(of: "#", with: "")).scanHexInt64(&value)
@@ -64,13 +75,23 @@ extension Color {
 }
 
 private struct PrismAccentKey: EnvironmentKey {
-    static let defaultValue = Color(hex: AppearanceKey.defaultAccent)
+    static let defaultValue = Color.prismMono
+}
+
+private struct PrismOnAccentKey: EnvironmentKey {
+    static let defaultValue = Color(uiColor: .systemBackground)
 }
 
 extension EnvironmentValues {
     var prismAccent: Color {
         get { self[PrismAccentKey.self] }
         set { self[PrismAccentKey.self] = newValue }
+    }
+
+    /// Text and icons drawn on top of the accent.
+    var prismOnAccent: Color {
+        get { self[PrismOnAccentKey.self] }
+        set { self[PrismOnAccentKey.self] = newValue }
     }
 }
 
@@ -80,10 +101,12 @@ struct PrismAppearanceModifier: ViewModifier {
     @AppStorage(AppearanceKey.accent) var accentHex = AppearanceKey.defaultAccent
 
     func body(content: Content) -> some View {
-        let accent = Color(hex: accentHex)
+        let accent = Color(accent: accentHex)
+        let mono = accentHex == AppearanceKey.defaultAccent
         content
             .tint(accent)
             .environment(\.prismAccent, accent)
+            .environment(\.prismOnAccent, mono ? Color(uiColor: .systemBackground) : accent.readableForeground)
             .preferredColorScheme(AppTheme(rawValue: theme)?.colorScheme)
     }
 }
@@ -125,7 +148,7 @@ struct PrismGlassModifier: ViewModifier {
                 shape
                     .strokeBorder(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.55), Color.white.opacity(0.08), accent.opacity(0.45)],
+                            colors: [Color.white.opacity(0.5), Color.white.opacity(0.06), Color.white.opacity(0.22)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
@@ -137,7 +160,35 @@ struct PrismGlassModifier: ViewModifier {
     }
 }
 
+/// A white tint would hide the switch knob, so monochrome switches are grey.
+struct PrismToggleTint: ViewModifier {
+    @AppStorage(AppearanceKey.accent) var accentHex = AppearanceKey.defaultAccent
+
+    func body(content: Content) -> some View {
+        content.tint(accentHex == AppearanceKey.defaultAccent ? Color(uiColor: .systemGray) : Color(hex: accentHex))
+    }
+}
+
+/// Floating round control: real Liquid Glass on iOS 26, material before it.
+struct PrismCircleGlass: ViewModifier {
+    @AppStorage(AppearanceKey.liquidGlass) var liquidGlass = true
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), liquidGlass {
+            content.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            content.background(.regularMaterial, in: Circle())
+        }
+        #else
+        content.background(.regularMaterial, in: Circle())
+        #endif
+    }
+}
+
 extension View {
+    func prismToggle() -> some View { modifier(PrismToggleTint()) }
+    func prismCircleGlass() -> some View { modifier(PrismCircleGlass()) }
     func prismGlass() -> some View { modifier(PrismGlassModifier()) }
     func prismAppearance() -> some View { modifier(PrismAppearanceModifier()) }
 
@@ -182,7 +233,6 @@ struct GlassCard<Content: View>: View {
 
 struct PrismBackground: View {
     @AppStorage(AppearanceKey.liquidGlass) var liquidGlass = true
-    @Environment(\.prismAccent) var accent
 
     var body: some View {
         ZStack {
@@ -191,11 +241,11 @@ struct PrismBackground: View {
                 GeometryReader { proxy in
                     let size = proxy.size
                     ZStack {
-                        glow(accent, diameter: size.width * 1.1)
+                        glow(Color.gray, diameter: size.width * 1.1)
                             .position(x: size.width * 0.1, y: size.height * 0.08)
-                        glow(Color.cyan, diameter: size.width * 0.9)
+                        glow(Color.primary.opacity(0.45), diameter: size.width * 0.9)
                             .position(x: size.width * 1.0, y: size.height * 0.45)
-                        glow(Color.pink, diameter: size.width * 0.9)
+                        glow(Color.gray, diameter: size.width * 0.9)
                             .position(x: size.width * 0.15, y: size.height * 0.95)
                     }
                 }
@@ -214,17 +264,18 @@ struct PrismBackground: View {
 
 struct PrismButtonStyle: ButtonStyle {
     @Environment(\.prismAccent) var accent
+    @Environment(\.prismOnAccent) var onAccent
     @Environment(\.isEnabled) var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(accent.readableForeground)
+            .foregroundStyle(onAccent)
             .padding(.vertical, 13)
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity)
             .background(accent.gradient, in: Capsule())
-            .shadow(color: accent.opacity(0.4), radius: 12, x: 0, y: 6)
+            .shadow(color: Color.black.opacity(0.25), radius: 10, x: 0, y: 5)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }

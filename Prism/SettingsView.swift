@@ -9,7 +9,7 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.compact) var compact = false
     @AppStorage(AppearanceKey.developer) var showDeveloper = false
 
-    private let swatches = ["#6E6BFF", "#5865F2", "#0A84FF", "#00B8A9", "#34C759", "#FF9F0A", "#FF375F", "#BF5AF2"]
+    private let swatches = ["mono", "#5865F2", "#0A84FF", "#00B8A9", "#34C759", "#FF9F0A", "#FF375F", "#BF5AF2"]
 
     var body: some View {
         NavigationStack {
@@ -57,18 +57,18 @@ struct SettingsView: View {
                         accentHex = hex
                     } label: {
                         Circle()
-                            .fill(Color(hex: hex))
+                            .fill(Color(accent: hex))
                             .frame(width: 32, height: 32)
-                            .overlay(Circle().strokeBorder(Color.primary, lineWidth: accentHex == hex ? 3 : 0))
+                            .overlay(Circle().strokeBorder(Color.gray, lineWidth: accentHex == hex ? 4 : 0))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Accent \(hex)")
+                    .accessibilityLabel(hex == "mono" ? "Monochrome" : "Accent \(hex)")
                 }
             }
             ColorPicker("Custom accent", selection: accent, supportsOpacity: false)
 
-            Toggle("Liquid Glass", isOn: $liquidGlass)
-            Toggle("Compact layout", isOn: $compact)
+            Toggle("Liquid Glass", isOn: $liquidGlass).prismToggle()
+            Toggle("Compact layout", isOn: $compact).prismToggle()
             VStack(alignment: .leading) {
                 Text("Card corner radius: \(Int(cornerRadius))")
                 Slider(value: $cornerRadius, in: 8...32, step: 2)
@@ -78,7 +78,7 @@ struct SettingsView: View {
 
     private var aboutCard: some View {
         GlassCard("About syncing", icon: "info.circle.fill") {
-            Text("Prism saves your presence to your bridge server. Discord doesn't show it on your profile until a Rich Presence client or the Discord Social SDK publishes it.")
+            Text("Prism saves your presence to your bridge server. To show it on your Discord profile, run the Prism Companion on a PC with Discord open.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -88,7 +88,7 @@ struct SettingsView: View {
         @Bindable var service = syncService
 
         return GlassCard("Advanced", icon: "wrench.and.screwdriver.fill") {
-            Toggle("Show developer details", isOn: $showDeveloper)
+            Toggle("Show developer details", isOn: $showDeveloper).prismToggle()
             if showDeveloper {
                 detail("Client ID", DiscordSyncService.clientID)
                 detail("Redirect URI", DiscordSyncService.redirectURI)
@@ -115,7 +115,7 @@ struct SettingsView: View {
 
     private var accent: Binding<Color> {
         Binding(
-            get: { Color(hex: accentHex) },
+            get: { Color(accent: accentHex) },
             set: { accentHex = $0.hexString }
         )
     }

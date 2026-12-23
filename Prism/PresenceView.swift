@@ -3,7 +3,6 @@ import UIKit
 
 struct PresenceView: View {
     @Environment(DiscordSyncService.self) var syncService
-    @Environment(\.prismAccent) var accent
     @AppStorage(AppearanceKey.compact) var compact = false
     @State var newPreset: PresencePreset?
 
@@ -57,7 +56,7 @@ struct PresenceView: View {
                 Spacer()
                 if !syncService.isConnected {
                     Button("Connect") { syncService.connectDiscord() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .disabled(syncService.isBusy)
                 }
             }
@@ -88,7 +87,7 @@ struct PresenceView: View {
                     newPreset = PresencePreset(
                         name: syncService.config.title,
                         icon: "sparkles",
-                        colorHex: accent.hexString,
+                        colorHex: "#8E8E93",
                         config: syncService.config
                     )
                 } label: {
@@ -109,7 +108,7 @@ struct PresenceView: View {
                 Image(systemName: "ellipsis")
                     .font(.title3.weight(.semibold))
                     .frame(width: 50, height: 50)
-                    .background(.regularMaterial, in: Circle())
+                    .prismCircleGlass()
             }
             .accessibilityLabel("More actions")
         }

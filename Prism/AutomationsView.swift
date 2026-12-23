@@ -5,6 +5,7 @@ import UIKit
 struct AutomationsView: View {
     @Environment(DiscordSyncService.self) var syncService
     @Environment(\.prismAccent) var accent
+    @Environment(\.prismOnAccent) var onAccent
     @AppStorage(AppearanceKey.developer) var showDeveloper = false
     @State var copied: String?
 
@@ -37,7 +38,7 @@ struct AutomationsView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(index + 1)")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(accent.readableForeground)
+                        .foregroundStyle(onAccent)
                         .frame(width: 22, height: 22)
                         .background(accent, in: Circle())
                     Text(step).font(.subheadline)

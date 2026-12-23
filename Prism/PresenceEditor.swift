@@ -53,7 +53,7 @@ struct PresenceEditor: View {
 
     private var partyCard: some View {
         GlassCard("Party", icon: "person.2.fill") {
-            Toggle("Show party size", isOn: $config.partyEnabled)
+            Toggle("Show party size", isOn: $config.partyEnabled).prismToggle()
             if config.partyEnabled {
                 Stepper("In party: \(config.partyCurrent)", value: $config.partyCurrent, in: 1...max(1, config.partyMax))
                 Stepper("Party limit: \(config.partyMax)", value: partyMax, in: 1...999)

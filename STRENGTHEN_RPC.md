@@ -1,6 +1,8 @@
 # Making Prism's presence show on Discord
 
-Today the chain is: Shortcuts / Prism -> Cloudflare Worker (stored). Nothing publishes
+**Path A is now built: see `companion/README.md`.** It uses the `/presence/companion` route already in `worker.js`.
+
+Without a publisher the chain is: Shortcuts / Prism -> Cloudflare Worker (stored). Nothing publishes
 the stored record to Discord, so your profile does not change. You need a publisher.
 
 ## Path A (recommended first): a companion on your Windows PC

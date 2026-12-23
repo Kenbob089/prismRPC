@@ -70,6 +70,11 @@ jobs:
           git commit -m "chore: extract project from zip [skip ci]"
           git push
 
+      - name: Select Xcode 26 (Liquid Glass)
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          xcodebuild -version
+
       - name: Build unsigned iOS device app
         run: |
           WORKSPACE=$(find . -maxdepth 3 -name "*.xcworkspace" ! -path "*/project.xcworkspace" | head -n 1)

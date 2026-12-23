@@ -1,73 +1,137 @@
 import SwiftUI
 
-/// A Discord-style preview of the activity card.
+/// Mimics the activity card on a Discord profile (dark theme).
 struct PresencePreviewCard: View {
     let config: PresenceConfig
-    @AppStorage(AppearanceKey.compact) var compact = false
-    @Environment(\.prismAccent) var accent
+    @Environment(DiscordSyncService.self) var syncService
     @State var previewStart = Date()
-    @State var tooltip: String?
+
+    private static let surface = Color(hex: "#111214")
+    private static let card = Color(hex: "#232428")
+    private static let control = Color(hex: "#3A3C43")
+    private static let muted = Color(hex: "#B5BAC1")
+    private static let live = Color(hex: "#23A55A")
 
     var body: some View {
-        GlassCard {
-            HStack {
-                Label(config.activityType.rawValue.uppercased(), systemImage: typeIcon)
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(accent.opacity(0.18), in: Capsule())
-                Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            profileHeader
+            activityCard
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Self.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+        )
+        .environment(\.colorScheme, .dark)
+        .onChange(of: config.timerMode) { _, _ in previewStart = Date() }
+        .onChange(of: config.countdownSeconds) { _, _ in previewStart = Date() }
+    }
+
+    private var profileHeader: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "person.fill")
+                .font(.title3)
+                .foregroundStyle(Self.muted)
+                .frame(width: 44, height: 44)
+                .background(Self.control, in: Circle())
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(Self.live)
+                        .frame(width: 12, height: 12)
+                        .overlay(Circle().strokeBorder(Self.surface, lineWidth: 2.5))
+                }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(syncService.connectedUsername ?? "Your name")
+                    .font(.headline)
+                    .foregroundStyle(.white)
                 Text("Preview")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Self.muted)
+            }
+        }
+    }
+
+    private var activityCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(header)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Self.muted)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "ellipsis")
+                    .font(.caption)
+                    .foregroundStyle(Self.muted)
             }
 
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
                 artwork
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(config.title.trimmed.isEmpty ? "Prism" : config.title)
-                        .font(.headline)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(headline)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
                         .lineLimit(1)
-                    if !config.details.trimmed.isEmpty {
-                        Text(config.details).font(.subheadline).lineLimit(1)
+                    if !secondLine.isEmpty {
+                        line(secondLine)
                     }
                     if !stateLine.isEmpty {
-                        Text(stateLine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        line(stateLine)
                     }
-                    timer
+                    if config.timerMode != .off {
+                        timer
+                    }
                 }
                 Spacer(minLength: 0)
-            }
-
-            if let tooltip {
-                Text(tooltip)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             ForEach(config.buttons.filter(\.isValid)) { button in
                 if let url = URL(string: button.url.trimmed) {
                     Link(destination: url) {
                         Text(String(button.label.trimmed.prefix(32)))
-                            .font(.subheadline.weight(.semibold))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity)
-                            .prismField()
+                            .padding(.vertical, 8)
+                            .background(Self.control, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                 }
             }
         }
-        .onChange(of: config.timerMode) { _, _ in previewStart = Date() }
-        .onChange(of: config.countdownSeconds) { _, _ in previewStart = Date() }
+        .padding(12)
+        .background(Self.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private var typeIcon: String {
+    private func line(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Color.white.opacity(0.85))
+            .lineLimit(1)
+    }
+
+    private var name: String {
+        config.title.trimmed.isEmpty ? "Prism" : config.title
+    }
+
+    private var header: String {
         switch config.activityType {
-        case .playing: return "gamecontroller.fill"
-        case .listening: return "headphones"
-        case .watching: return "eye.fill"
-        case .competing: return "trophy.fill"
+        case .playing: return "Playing"
+        case .listening: return "Listening to \(name)"
+        case .watching: return "Watching \(name)"
+        case .competing: return "Competing in \(name)"
         }
     }
+
+    /// Listening cards lead with the track (details); others lead with the name.
+    private var leadsWithDetails: Bool {
+        config.activityType == .listening && !config.details.trimmed.isEmpty
+    }
+
+    private var headline: String { leadsWithDetails ? config.details : name }
+
+    private var secondLine: String { leadsWithDetails ? "" : config.details.trimmed }
 
     private var stateLine: String {
         var parts: [String] = []
@@ -76,24 +140,36 @@ struct PresencePreviewCard: View {
         return parts.joined(separator: " ")
     }
 
-    @ViewBuilder
     private var timer: some View {
-        if config.timerMode != .off {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Label(timerText(at: context.date), systemImage: "clock")
-                    .font(.caption.monospacedDigit().weight(.medium))
-                    .foregroundStyle(accent)
-            }
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            timerContent(at: context.date)
         }
     }
 
-    private func timerText(at now: Date) -> String {
+    @ViewBuilder
+    private func timerContent(at now: Date) -> some View {
         let start = config.timerStartedAt ?? previewStart
         let passed = max(0, Int(now.timeIntervalSince(start)))
-        if config.timerMode == .countdown {
-            return "\(Self.clock(max(0, config.countdownSeconds - passed))) left"
+        let total = max(1, config.countdownSeconds)
+
+        if config.timerMode == .countdown && config.activityType == .listening {
+            HStack(spacing: 6) {
+                Text(Self.clock(min(passed, total)))
+                ProgressView(value: Double(min(passed, total)), total: Double(total))
+                    .tint(.white)
+                Text(Self.clock(total))
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(Self.muted)
+            .padding(.top, 4)
+        } else {
+            let text = config.timerMode == .countdown
+                ? "\(Self.clock(max(0, total - passed))) left"
+                : "\(Self.clock(passed)) elapsed"
+            Label(text, systemImage: "gamecontroller.fill")
+                .font(.caption.monospacedDigit().weight(.medium))
+                .foregroundStyle(Self.live)
         }
-        return "\(Self.clock(passed)) elapsed"
     }
 
     static func clock(_ seconds: Int) -> String {
@@ -102,17 +178,14 @@ struct PresencePreviewCard: View {
     }
 
     private var artwork: some View {
-        let side: CGFloat = compact ? 64 : 88
-        return ZStack(alignment: .bottomTrailing) {
-            PresenceArtwork(raw: config.largeImage, side: side, radius: 16, fallback: "sparkles")
-                .onTapGesture { tooltip = config.largeImageText.nilIfBlank }
-            if !config.smallImage.trimmed.isEmpty {
-                PresenceArtwork(raw: config.smallImage, side: side * 0.36, radius: side * 0.18, fallback: "circle.fill")
-                    .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
-                    .offset(x: 6, y: 6)
-                    .onTapGesture { tooltip = config.smallImageText.nilIfBlank }
+        PresenceArtwork(raw: config.largeImage, side: 72, radius: 8, fallback: "gamecontroller.fill")
+            .overlay(alignment: .bottomTrailing) {
+                if !config.smallImage.trimmed.isEmpty {
+                    PresenceArtwork(raw: config.smallImage, side: 26, radius: 13, fallback: "circle.fill")
+                        .overlay(Circle().strokeBorder(Self.card, lineWidth: 3))
+                        .offset(x: 6, y: 6)
+                }
             }
-        }
     }
 }
 
@@ -121,7 +194,6 @@ struct PresenceArtwork: View {
     let side: CGFloat
     let radius: CGFloat
     let fallback: String
-    @Environment(\.prismAccent) var accent
 
     var body: some View {
         Group {
@@ -142,13 +214,13 @@ struct PresenceArtwork: View {
             }
         }
         .frame(width: side, height: side)
-        .background(accent.opacity(0.18))
+        .background(Color(uiColor: .systemGray4))
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
     private func placeholder(_ icon: String) -> some View {
         Image(systemName: icon)
             .font(.system(size: side * 0.4))
-            .foregroundStyle(accent)
+            .foregroundStyle(Color.primary.opacity(0.7))
     }
 }

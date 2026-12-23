@@ -63,7 +63,7 @@ struct PresetEditorView: View {
                 }
             }
             ColorPicker("Color", selection: color, supportsOpacity: false)
-            Toggle("Favorite", isOn: $draft.isFavorite)
+            Toggle("Favorite", isOn: $draft.isFavorite).prismToggle()
         }
     }
 

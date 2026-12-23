@@ -3,6 +3,7 @@ import SwiftUI
 struct PresetsView: View {
     @Environment(DiscordSyncService.self) var syncService
     @Environment(\.prismAccent) var accent
+    @AppStorage(AppearanceKey.accent) var accentHex = AppearanceKey.defaultAccent
     @State var editing: PresencePreset?
     @State var activated: String?
 
@@ -39,11 +40,11 @@ struct PresetsView: View {
                     Menu {
                         Button("Blank preset") {
                             editing = PresencePreset(name: "New preset", icon: "sparkles",
-                                                     colorHex: accent.hexString, config: PresenceConfig())
+                                                     colorHex: "#8E8E93", config: PresenceConfig())
                         }
                         Button("From current presence") {
                             editing = PresencePreset(name: syncService.config.title, icon: "sparkles",
-                                                     colorHex: accent.hexString, config: syncService.config)
+                                                     colorHex: "#8E8E93", config: syncService.config)
                         }
                     } label: {
                         Image(systemName: "plus")
@@ -59,18 +60,21 @@ struct PresetsView: View {
     }
 
     private func card(_ preset: PresencePreset) -> some View {
-        let color = Color(hex: preset.colorHex)
+        // Monochrome theme ignores per-preset colors.
+        let mono = accentHex == AppearanceKey.defaultAccent
+        let color = mono ? Color.primary.opacity(0.12) : Color(hex: preset.colorHex)
+        let symbol = mono ? Color.primary : Color(hex: preset.colorHex).readableForeground
         return GlassCard {
             HStack(alignment: .top) {
                 Image(systemName: preset.icon)
                     .font(.title3)
-                    .foregroundStyle(color.readableForeground)
+                    .foregroundStyle(symbol)
                     .frame(width: 44, height: 44)
                     .background(color.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Spacer()
                 if preset.isFavorite {
                     Image(systemName: "star.fill")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(.primary)
                         .accessibilityLabel("Favorite")
                 }
                 Menu {
