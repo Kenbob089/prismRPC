@@ -142,8 +142,12 @@ export default {
       const until = Math.floor(Math.min(Number(body.until) || 0, now + MAX_STAY_S, auth.expires - 300));
       if (!(until > now)) return json({ error: "bad_until" }, 400);
 
-      await user.start({ token: auth.token, session, activity, until });
-      return json({ ok: true, until });
+      // A video (Watching with an end time) is removed once it finishes.
+      const videoEnd = activity.type === 3 ? Math.ceil(Number(activity.timestamps?.end) / 1000) : 0;
+      const stop = videoEnd > now ? Math.min(until, videoEnd + 60) : until;
+
+      await user.start({ token: auth.token, session, activity, until: stop });
+      return json({ ok: true, until: stop });
     } catch (error) {
       console.error(error.message);
       return json({ error: "internal_error" }, 500);

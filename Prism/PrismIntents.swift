@@ -128,6 +128,33 @@ struct SetAppStatusIntent: AppIntent {
     }
 }
 
+extension YouTube.BadLink: CustomLocalizedStringResourceConvertible {
+    var localizedStringResource: LocalizedStringResource {
+        "That doesn't look like a YouTube video link."
+    }
+}
+
+struct YouTubeStatusIntent: AppIntent {
+    static var title: LocalizedStringResource = "Set Status from YouTube"
+    static var description = IntentDescription("Shows that you're watching a shared YouTube video.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Video Link")
+    var link: String
+
+    @Parameter(title: "Minutes Already Watched")
+    var minutesWatched: Int?
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let found = YouTube.link(in: link) else { throw YouTube.BadLink() }
+        let video = try await YouTube.video(id: found.id)
+        let watched = minutesWatched.map { min(max($0, 0), 1440) * 60 } ?? found.start
+        let icon = await AppCatalog.lookup("YouTube")?.iconURL
+        try await DiscordAPI.commit(YouTube.config(for: video, watched: watched, appIcon: icon))
+        return .result(dialog: "Watching \(video.title).")
+    }
+}
+
 struct UpdatePresenceIntent: AppIntent {
     static var title: LocalizedStringResource = "Update Discord Presence"
     static var description = IntentDescription("Sets your Prism presence and shows it on your Discord profile.")
@@ -253,6 +280,12 @@ struct PrismAppShortcuts: AppShortcutsProvider {
             phrases: ["Set my status to an app in \(.applicationName)"],
             shortTitle: "Set Status to App",
             systemImageName: "app.badge"
+        )
+        AppShortcut(
+            intent: YouTubeStatusIntent(),
+            phrases: ["Share a video to \(.applicationName)"],
+            shortTitle: "YouTube Status",
+            systemImageName: "play.rectangle"
         )
         AppShortcut(
             intent: LoadPresetIntent(),

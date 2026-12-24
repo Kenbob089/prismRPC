@@ -31,6 +31,14 @@ private struct Recipe: Identifiable {
             "In the Presets tab, make a preset with exactly the app's name.",
             "Set its details, buttons, images or activity type.",
             "Set Status to App now uses your preset for that app."
+        ]),
+        Recipe(id: "youtube", title: "5. Share a YouTube video", summary: "Shows the title, thumbnail and time left.", steps: [
+            "In Shortcuts, tap + to make a new shortcut (not an automation). Name it Watch on Discord.",
+            "Add the action Set Status from YouTube.",
+            "Tap the shortcut's info button and turn on Show in Share Sheet.",
+            "Tap the Video Link field in the action and choose Shortcut Input.",
+            "In YouTube, tap Share on a video, open the full share sheet and choose Watch on Discord.",
+            "The countdown assumes you're starting the video. It can't see pauses or skips."
         ])
     ]
 }

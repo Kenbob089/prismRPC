@@ -86,6 +86,7 @@ struct PresencePreviewCard: View {
                     }
                     if config.timerMode != .off {
                         timer
+                            .padding(.top, 6)
                     }
                 }
                 Spacer(minLength: 0)
@@ -166,7 +167,6 @@ struct PresencePreviewCard: View {
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(Self.muted)
-            .padding(.top, 4)
         } else {
             let text = config.timerMode == .countdown
                 ? "\(Self.clock(max(0, total - passed))) left"

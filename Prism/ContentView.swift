@@ -4,6 +4,8 @@ import SwiftUI
 struct ContentView: View {
     @Environment(DiscordSyncService.self) var syncService
     @Environment(\.scenePhase) var scenePhase
+    @State var splash: Splash?
+    @AppStorage(Splash.requestKey) var requested = ""
 
     var body: some View {
         TabView {
@@ -17,6 +19,22 @@ struct ContentView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
         }
         .prismAppearance()
+        .fullScreenCover(item: $splash, onDismiss: { Splash.markSeen() }) { item in
+            Group {
+                switch item {
+                case .welcome: WelcomeView()
+                case .whatsNew: WhatsNewView()
+                }
+            }
+            .prismAppearance()
+        }
+        .onAppear { splash = Splash.onLaunch() }
+        .onChange(of: requested) { _, value in
+            if let item = Splash(rawValue: value) {
+                splash = item
+                requested = ""
+            }
+        }
         .task(id: syncService.isConnected) { await syncService.refreshProfile() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

@@ -19,6 +19,9 @@ struct SettingsView: View {
                     appearanceCard
                     aboutCard
                     developerCard
+                    Text("Prism \(AppVersion.current) (\(AppVersion.build))")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(16)
             }
@@ -86,6 +89,8 @@ struct SettingsView: View {
 
     private var developerCard: some View {
         GlassCard("Advanced", icon: "wrench.and.screwdriver.fill") {
+            Button("Show welcome setup") { UserDefaults.standard.set(Splash.welcome.rawValue, forKey: Splash.requestKey) }
+            Button("Show what's new") { UserDefaults.standard.set(Splash.whatsNew.rawValue, forKey: Splash.requestKey) }
             Toggle("Show developer details", isOn: $showDeveloper).prismToggle()
             if showDeveloper {
                 detail("Client ID", DiscordAPI.clientID)
