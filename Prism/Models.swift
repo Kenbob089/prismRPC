@@ -63,6 +63,15 @@ struct PresenceConfig: Codable, Equatable {
     var partyCurrent = 1
     var partyMax = 5
     var buttons: [PresenceButton] = []
+    /// Which device Discord says it is on.
+    var platform = "ios"
+    /// Set when the status is one of Discord's own games.
+    var applicationID = ""
+
+    static let platforms: [(id: String, label: String)] = [
+        ("ios", "iOS"), ("android", "Android"), ("desktop", "Desktop"), ("ps5", "PlayStation 5"),
+        ("ps4", "PlayStation 4"), ("xbox", "Xbox"), ("samsung", "Samsung TV"), ("meta_quest", "Meta Quest")
+    ]
 
     static let maxButtons = 2
     static let maxCountdown = 86_399
@@ -97,6 +106,8 @@ struct PresenceConfig: Codable, Equatable {
         partyCurrent = value(.partyCurrent, 1)
         partyMax = value(.partyMax, 5)
         buttons = value(.buttons, [])
+        platform = value(.platform, "ios")
+        applicationID = value(.applicationID, "")
         normalize()
     }
 

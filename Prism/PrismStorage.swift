@@ -92,6 +92,85 @@ enum PrismStorage {
         set { defaults.set(newValue, forKey: "prism.serverSwept") }
     }
 
+    static var richApps: Bool {
+        get { defaults.bool(forKey: "prism.richApps") }
+        set { defaults.set(newValue, forKey: "prism.richApps") }
+    }
+
+    static var shortcutError: String? {
+        get { defaults.string(forKey: "prism.shortcutError") }
+        set { defaults.set(newValue, forKey: "prism.shortcutError") }
+    }
+
+    /// Marks that a status is being prepared, so slower, older ones give way.
+    static func takeTicket() -> Int {
+        generation += 1
+        return generation
+    }
+
+    // MARK: Countdowns
+
+    static var keepCountdowns: Bool {
+        get { defaults.bool(forKey: "prism.keepCountdowns") }
+        set { defaults.set(newValue, forKey: "prism.keepCountdowns") }
+    }
+
+    private static func countdownKey(_ config: PresenceConfig) -> String {
+        "\(config.title.lowercased())|\(config.details.lowercased())"
+    }
+
+    /// With the setting on, a countdown carries on after other statuses have been shown.
+    static func resumeCountdown(_ config: inout PresenceConfig, at now: Date = Date()) {
+        guard keepCountdowns, config.timerMode == .countdown else { return }
+        var saved = (defaults.dictionary(forKey: "prism.countdowns") as? [String: [Double]]) ?? [:]
+        saved = saved.filter { $0.value.count == 2 && $0.value[0] + $0.value[1] > now.timeIntervalSince1970 }
+        let key = countdownKey(config)
+        if let entry = saved[key], Int(entry[1]) == config.countdownSeconds {
+            config.timerStartedAt = Date(timeIntervalSince1970: entry[0])
+        } else {
+            let start = config.timerStartedAt ?? now
+            config.timerStartedAt = start
+            saved[key] = [start.timeIntervalSince1970, Double(config.countdownSeconds)]
+        }
+        defaults.set(saved, forKey: "prism.countdowns")
+    }
+
+    static func forgetCountdown(_ config: PresenceConfig) {
+        var saved = (defaults.dictionary(forKey: "prism.countdowns") as? [String: [Double]]) ?? [:]
+        saved[countdownKey(config)] = nil
+        defaults.set(saved, forKey: "prism.countdowns")
+    }
+
+    // MARK: Rotation
+
+    static var rotationOn: Bool {
+        get { defaults.bool(forKey: "prism.rotation.on") }
+        set { defaults.set(newValue, forKey: "prism.rotation.on") }
+    }
+
+    /// True while the server holds a list it is stepping through.
+    static var serverRotating: Bool {
+        get { defaults.bool(forKey: "prism.rotation.server") }
+        set { defaults.set(newValue, forKey: "prism.rotation.server") }
+    }
+
+    static var rotationMinutes: Int {
+        get { max(1, defaults.object(forKey: "prism.rotation.minutes") as? Int ?? 5) }
+        set { defaults.set(min(max(newValue, 1), 1440), forKey: "prism.rotation.minutes") }
+    }
+
+    static var rotationPresets: [String] {
+        get { defaults.stringArray(forKey: "prism.rotation.presets") ?? [] }
+        set { defaults.set(newValue, forKey: "prism.rotation.presets") }
+    }
+
+    /// The chosen presets, in preset order. Ten at most.
+    static var rotationItems: [PresenceConfig] {
+        let chosen = Set(rotationPresets)
+        return Array(loadPresets().filter { chosen.contains($0.id.uuidString) && !$0.config.isIdle }
+            .map(\.config).prefix(10))
+    }
+
     static var roundIcons: Bool {
         get { defaults.bool(forKey: "prism.roundIcons") }
         set { defaults.set(newValue, forKey: "prism.roundIcons") }
@@ -134,8 +213,12 @@ enum PrismStorage {
     }
 
     static func log(_ event: String) {
-        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-        defaults.set(Array((["\(time)  \(event)"] + activityLog).prefix(30)), forKey: "prism.log")
+        let time = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .medium)
+        defaults.set(Array((["\(time)  \(event)"] + activityLog).prefix(200)), forKey: "prism.log")
+    }
+
+    static func clearLog() {
+        defaults.removeObject(forKey: "prism.log")
     }
 
     static func markSynced() {
@@ -152,6 +235,9 @@ enum PrismStorage {
         syncIssue = nil
         notice = nil
         serverSwept = false
+        serverRotating = false
+        rotationOn = false
+        shortcutError = nil
         forgetVideo()
     }
 

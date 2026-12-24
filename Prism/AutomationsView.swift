@@ -7,6 +7,7 @@ private struct Recipe: Identifiable {
     let title: String
     let summary: String
     let steps: [String]
+    var link: String? = nil
 
     static let all = [
         Recipe(id: "any", title: "1. Show whatever app you open", summary: "Start here. One automation covers many apps.", steps: [
@@ -37,8 +38,10 @@ private struct Recipe: Identifiable {
             "Choose Prism. If it isn't there, scroll the app row to More and turn Prism on.",
             "Prism opens and sends the video, then you can switch back.",
             "Opening YouTube again keeps the video status until the video would have ended.",
-            "The countdown can't see pauses or skips."
-                ])
+            "The countdown can't see pauses or skips.",
+            "A link with a time in it starts from that time.",
+            "Prefer a shortcut? Add the ready-made one below. It only connects to a Prism installed with the same signing ID as the one it was made on."
+        ], link: "https://www.icloud.com/shortcuts/b282e21b45f84bc3aa7fb74e7e5adb76")
     ]
 }
 
@@ -126,6 +129,9 @@ struct AutomationsView: View {
                             .background(accent, in: Circle())
                         Text(step).font(.subheadline)
                     }
+                }
+                if let link = recipe.link, let url = URL(string: link) {
+                    Link(destination: url) { Label("Add the shortcut", systemImage: "plus.square.on.square") }
                 }
                 Button(finished ? "Mark as not done" : "I've done this") {
                     var ids = done.split(separator: ",").map(String.init)

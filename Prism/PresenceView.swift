@@ -78,6 +78,12 @@ struct PresenceView: View {
             } else if let notice = syncService.notice {
                 Text(notice).font(.footnote).foregroundStyle(.secondary)
             }
+            if let failed = syncService.shortcutError {
+                Label(failed, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let error = syncService.lastError {
                 Text(error)
                     .font(.footnote)

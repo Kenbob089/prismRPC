@@ -34,6 +34,10 @@
 		A20000020000000000000001 /* YouTube.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000400000000000000001 /* YouTube.swift */; };
 		A20000030000000000000001 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* Models.swift */; };
 		A20000040000000000000001 /* PrismShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* PrismShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000600000000000000001 /* AppStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000600000000000000001 /* AppStatus.swift */; };
+		A10000610000000000000001 /* GameCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000610000000000000001 /* GameCatalog.swift */; };
+		A10000620000000000000001 /* GameSearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000620000000000000001 /* GameSearchSheet.swift */; };
+		A10000630000000000000001 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000630000000000000001 /* LogsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -89,6 +93,10 @@
 		B20000000000000000000001 /* PrismShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PrismShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000010000000000000001 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		B20000020000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000600000000000000001 /* AppStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStatus.swift; sourceTree = "<group>"; };
+		B10000610000000000000001 /* GameCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCatalog.swift; sourceTree = "<group>"; };
+		B10000620000000000000001 /* GameSearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSearchSheet.swift; sourceTree = "<group>"; };
+		B10000630000000000000001 /* LogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -143,6 +151,10 @@
 				B10000400000000000000001 /* YouTube.swift */,
 				B10000400001000000000001 /* Onboarding.swift */,
 				B10000500000000000000001 /* IconShape.swift */,
+				B10000600000000000000001 /* AppStatus.swift */,
+				B10000610000000000000001 /* GameCatalog.swift */,
+				B10000620000000000000001 /* GameSearchSheet.swift */,
+				B10000630000000000000001 /* LogsView.swift */,
 				B10000040000000000000001 /* Assets.xcassets */,
 				B10000050000000000000001 /* Info.plist */,
 			);
@@ -264,6 +276,10 @@
 				A10000050000000000000001 /* PrismIntents.swift in Sources */,
 				A10000400001000000000001 /* Onboarding.swift in Sources */,
 				A10000500000000000000001 /* IconShape.swift in Sources */,
+				A10000600000000000000001 /* AppStatus.swift in Sources */,
+				A10000610000000000000001 /* GameCatalog.swift in Sources */,
+				A10000620000000000000001 /* GameSearchSheet.swift in Sources */,
+				A10000630000000000000001 /* LogsView.swift in Sources */,
 				A10000400000000000000001 /* YouTube.swift in Sources */,
 				A10000300000000000000001 /* StayOnline.swift in Sources */,
 				A10000200001000000000001 /* AppSearchSheet.swift in Sources */,

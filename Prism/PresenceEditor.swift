@@ -4,6 +4,9 @@ import SwiftUI
 struct PresenceEditor: View {
     @Binding var config: PresenceConfig
     var onAppPicked: (() -> Void)? = nil
+    /// Off in the preset editor, so one preset isn't filled from another.
+    var usesPresets = true
+    @State var searchingGames = false
     @State var searching = false
 
     var body: some View {
@@ -24,6 +27,30 @@ struct PresenceEditor: View {
                     .prismField()
             }
             .buttonStyle(.plain)
+            Button {
+                searchingGames = true
+            } label: {
+                Label("Find a Discord game", systemImage: "gamecontroller")
+                    .frame(maxWidth: .infinity)
+                    .prismField()
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $searchingGames) {
+                GameSearchSheet { game in
+                    config = GameCatalog.config(for: game, platform: config.platform)
+                    onAppPicked?()
+                }
+                .prismAppearance()
+            }
+            if !config.applicationID.isEmpty {
+                HStack {
+                    Text("Posting as a Discord game, so Discord shows its name.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Remove") { config.applicationID = "" }.font(.caption)
+                }
+            }
             TextField("App or title", text: $config.title).prismField()
             Picker("Activity type", selection: $config.activityType) {
                 ForEach(PrismActivityType.allCases) { type in
@@ -33,11 +60,22 @@ struct PresenceEditor: View {
             .pickerStyle(.segmented)
             TextField("Details", text: $config.details).prismField()
             TextField("State", text: $config.state).prismField()
+            HStack {
+                Text("Shows as played on")
+                Spacer()
+                Picker("Platform", selection: $config.platform) {
+                    ForEach(PresenceConfig.platforms, id: \.id) { Text($0.label).tag($0.id) }
+                }
+                .pickerStyle(.menu)
+            }
         }
         .sheet(isPresented: $searching) {
             AppSearchSheet { app in
-                var next = config
-                AppCatalog.use(app, in: &next)
+                // Replace every field, just as the Shortcuts action does.
+                let preset = usesPresets ? PrismStorage.preset(named: app.shortName) : nil
+                var next = AppStatus.config(named: app.shortName, found: app, preset: preset,
+                                            useRich: PrismStorage.richApps)
+                next.platform = config.platform
                 config = next
                 onAppPicked?()
             }

@@ -63,21 +63,21 @@ struct DiscordActivity: Encodable, Equatable {
         var id: String
         var size: [Int]
     }
-    struct Metadata: Encodable, Equatable {
-        var button_urls: [String]
+    struct Button: Encodable, Equatable {
+        var label: String
+        var url: String
     }
 
     var name: String
     var type: Int
     var application_id: String
-    var platform = "ios"
+    var platform: String
     var details: String?
     var state: String?
     var timestamps: Timestamps?
     var assets: Assets?
     var party: Party?
-    var buttons: [String]?
-    var metadata: Metadata?
+    var buttons: [Button]?
 
     /// `assetIDs` maps the app's uploaded art names to their Discord IDs.
     init(_ config: PresenceConfig, applicationID: String, assetIDs: [String: String], now: Date = Date()) {
@@ -106,6 +106,7 @@ struct DiscordActivity: Encodable, Equatable {
         case .competing: type = 5
         }
         application_id = applicationID
+        platform = safe.platform
         details = text(safe.details)
         state = text(safe.state)
 
@@ -125,8 +126,7 @@ struct DiscordActivity: Encodable, Equatable {
 
         let links = safe.buttons.filter(\.isValid).prefix(PresenceConfig.maxButtons)
         if !links.isEmpty {
-            buttons = links.map { String($0.label.trimmed.prefix(32)) }
-            metadata = Metadata(button_urls: links.map { $0.url.trimmed })
+            buttons = links.map { Button(label: String($0.label.trimmed.prefix(32)), url: $0.url.trimmed) }
         }
     }
 }
@@ -142,6 +142,25 @@ actor DiscordAPI {
     private let base: String
     private var refreshing: Task<DiscordTokens, Error>?
     private var delivered = 0
+    private var sending = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    /// One delivery at a time, so two can't open two sessions and show the older one.
+    private func lock() async {
+        if !sending {
+            sending = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    private func unlock() {
+        if waiting.isEmpty {
+            sending = false
+        } else {
+            waiting.removeFirst().resume()
+        }
+    }
 
     init(base: String = "https://discord.com/api/v10") {
         self.base = base
@@ -187,15 +206,23 @@ actor DiscordAPI {
 
     /// Shows the config on the user's profile, or removes it when idle.
     /// A renewal re-sends what is there, so it never counts as a newer status.
-    func publish(_ config: PresenceConfig, renewal: Bool = false) async throws {
+    func publish(_ config: PresenceConfig, renewal: Bool = false, rotating: Bool = false) async throws {
+        // Anything newer than the rotation ends it.
+        if !renewal && !rotating { PrismStorage.rotationOn = false }
+        if !renewal { PrismStorage.generation += 1 }
         if config.isIdle {
             try await clear()
             return
         }
-        if !renewal { PrismStorage.generation += 1 }
         let generation = PrismStorage.generation
         var config = config
         if config.timerMode != .off && config.timerStartedAt == nil { config.restartTimer() }
+        await lock()
+        defer { unlock() }
+        guard generation == PrismStorage.generation else {
+            PrismStorage.log("Skipped \(config.title): a newer status was sent")
+            return
+        }
         do {
             try await deliver(config, generation: generation)
         } catch {
@@ -203,7 +230,7 @@ actor DiscordAPI {
             if generation == PrismStorage.generation {
                 PrismStorage.pending = config
                 PrismStorage.syncIssue = error.localizedDescription
-                PrismStorage.log("Not synced: \(config.title). \(error.localizedDescription)")
+                PrismStorage.log("Error: \(config.title) not synced. \(error.localizedDescription)")
             }
             throw error
         }
@@ -221,7 +248,8 @@ actor DiscordAPI {
         if PrismStorage.roundIcons {
             sending.largeImage = await IconShape.rounded(config.largeImage)
         }
-        var activity = DiscordActivity(sending, applicationID: Self.clientID, assetIDs: await assetIDs(for: sending))
+        let owner = config.applicationID.isEmpty ? Self.clientID : config.applicationID
+        var activity = DiscordActivity(sending, applicationID: owner, assetIDs: await assetIDs(for: sending))
 
         // Something newer was sent while we were getting ready.
         guard generation == PrismStorage.generation else { return }
@@ -230,7 +258,8 @@ actor DiscordAPI {
         // re-sending before posting a different status, or it would win.
         var serverNote: String?
         let mayHold = minutes > 0 || PrismStorage.stayUntil != nil
-        if !PrismStorage.serverSwept || (mayHold && config != PrismStorage.published) {
+        if !PrismStorage.serverSwept
+            || (mayHold && (config != PrismStorage.published || PrismStorage.serverRotating)) {
             do {
                 let removed = try await StayOnline.stop(token: token, keepStatus: false)
                 PrismStorage.serverSwept = true
@@ -240,7 +269,7 @@ actor DiscordAPI {
                 }
             } catch {
                 if mayHold { serverNote = error.localizedDescription }
-                PrismStorage.log(error.localizedDescription)
+                PrismStorage.log("Error: \(error.localizedDescription)")
             }
             guard generation == PrismStorage.generation else { return }
         }
@@ -265,21 +294,26 @@ actor DiscordAPI {
             }
         }
         // If Discord refuses part of the status, send the rest rather than nothing.
+        if status == 400 || status == 403, activity.application_id != Self.clientID {
+            PrismStorage.log("Error: Discord refused the game: \(Self.body(data))")
+            activity.application_id = Self.clientID
+            note = "Discord wouldn't post as that game, so it shows under Prism with the game's name."
+            (data, status) = try await postSession(activity, session: session, token: token)
+        }
         if status == 400, activity.buttons != nil {
-            PrismStorage.log("Discord refused: \(Self.body(data))")
+            PrismStorage.log("Error: Discord refused: \(Self.body(data))")
             activity.buttons = nil
-            activity.metadata = nil
             note = "Discord didn't accept the button, so the status was sent without it."
             (data, status) = try await postSession(activity, session: session, token: token)
         }
         if status == 400, activity.assets != nil {
-            PrismStorage.log("Discord refused: \(Self.body(data))")
+            PrismStorage.log("Error: Discord refused: \(Self.body(data))")
             activity.assets = nil
             note = "Discord didn't accept the images, so the status was sent without them."
             (data, status) = try await postSession(activity, session: session, token: token)
         }
         guard (200...299).contains(status) else {
-            PrismStorage.log("HTTP \(status): \(Self.body(data))")
+            PrismStorage.log("Error: HTTP \(status): \(Self.body(data))")
             throw failure(status, data)
         }
 
@@ -293,6 +327,7 @@ actor DiscordAPI {
         PrismStorage.pending = nil
         PrismStorage.syncIssue = nil
         PrismStorage.notice = note ?? serverNote.map { "Sent to Discord. " + $0 }
+        PrismStorage.shortcutError = nil
         PrismStorage.markSynced()
         PrismStorage.log("Sent \(config.title)")
 
@@ -304,13 +339,23 @@ actor DiscordAPI {
         // The status is already on Discord, so a server problem is only a note.
         do {
             if minutes > 0, let current {
-                try await StayOnline.start(activity, session: current, token: token, minutes: minutes)
+                var rotation: [DiscordActivity] = []
+                if PrismStorage.rotationOn {
+                    for var item in PrismStorage.rotationItems {
+                        item.restartTimer()
+                        if PrismStorage.roundIcons { item.largeImage = await IconShape.rounded(item.largeImage) }
+                        rotation.append(DiscordActivity(item, applicationID: Self.clientID,
+                                                        assetIDs: await assetIDs(for: item)))
+                    }
+                }
+                try await StayOnline.start(activity, session: current, token: token, minutes: minutes,
+                                           rotation: rotation, interval: PrismStorage.rotationMinutes * 60)
             } else if PrismStorage.stayUntil != nil {
                 try await StayOnline.stop(token: token, keepStatus: true)
             }
         } catch {
             PrismStorage.notice = "Sent to Discord. " + error.localizedDescription
-            PrismStorage.log(error.localizedDescription)
+            PrismStorage.log("Error: \(error.localizedDescription)")
         }
     }
 
@@ -339,7 +384,10 @@ actor DiscordAPI {
 
     /// `everywhere` also asks the server, even if Prism thinks it holds nothing.
     func clear(everywhere: Bool = false) async throws {
+        PrismStorage.rotationOn = false
         let generation = PrismStorage.generation
+        await lock()
+        defer { unlock() }
         do {
             try await remove(generation: generation, everywhere: everywhere)
         } catch {
@@ -482,7 +530,7 @@ actor DiscordAPI {
             guard http?.statusCode == 429 else { return (data, http?.statusCode ?? 0) }
             let wait = Self.retryAfter(data, header: http?.value(forHTTPHeaderField: "Retry-After"))
             // A short wait is worth sitting through; a long one is reported.
-            guard attempt == 0, wait <= 5 else { throw DiscordError.rateLimited(wait) }
+            guard attempt == 0, wait <= 15 else { throw DiscordError.rateLimited(wait) }
             try await Task.sleep(nanoseconds: UInt64(max(wait, 0.5) * 1_000_000_000))
         }
         throw DiscordError.rateLimited(5)
@@ -510,21 +558,24 @@ actor DiscordAPI {
 
     /// Saves a config as the current presence, then publishes it. Used by Shortcuts.
     static func commit(_ config: PresenceConfig) async throws {
+        var config = config
+        config.ensureTimerRunning()
+        PrismStorage.resumeCountdown(&config)
         PrismStorage.saveConfig(config)
         NotificationCenter.default.post(name: .prismStoreChanged, object: nil)
         defer { NotificationCenter.default.post(name: .prismStoreChanged, object: nil) }
         try await shared.publish(config)
     }
 
-    /// Puts a shared YouTube link on the profile. `minutesWatched` overrides the link's time.
+    /// Puts a shared YouTube link on the profile. `timestamp` overrides the link's time.
     @discardableResult
-    static func shareYouTube(_ link: String, minutesWatched: Int? = nil) async throws -> YouTube.Video {
+    static func shareYouTube(_ link: String, timestamp: String? = nil) async throws -> YouTube.Video {
         guard let found = YouTube.link(in: link) else { throw YouTube.BadLink() }
         // Say a newer status is coming, so a "closed" automation leaves it alone.
         PrismStorage.generation += 1
         PrismStorage.videoSharedAt = Date()
         let video = try await YouTube.video(id: found.id)
-        let watched = minutesWatched.map { min(max($0, 0), 1440) * 60 } ?? found.start
+        let watched = timestamp.flatMap { YouTube.timestamp($0) } ?? found.start
         let icon = await AppCatalog.lookup("YouTube")?.iconURL
         let config = YouTube.config(for: video, watched: watched, appIcon: icon)
         PrismStorage.rememberVideo(config)

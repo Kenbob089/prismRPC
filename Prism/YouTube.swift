@@ -47,6 +47,21 @@ enum YouTube {
         return nil
     }
 
+    /// A time typed or passed in: "1:02:03", "1m30s", "90", or a link with a time in it.
+    static func timestamp(_ raw: String) -> Int? {
+        let text = raw.trimmed
+        guard !text.isEmpty else { return nil }
+        if let found = link(in: text) { return found.start > 0 ? found.start : nil }
+        if text.contains(":") {
+            let parts = text.split(separator: ":").map { Int($0) }
+            guard (2...3).contains(parts.count), parts.allSatisfy({ ($0 ?? -1) >= 0 && ($0 ?? 0) < 100_000 })
+            else { return nil }
+            return parts.reduce(0) { $0 * 60 + ($1 ?? 0) }
+        }
+        let seconds = offset(text)
+        return seconds > 0 ? seconds : nil
+    }
+
     /// "90", "90s" and "1m30s" all mean ninety seconds.
     static func offset(_ raw: String?) -> Int {
         guard let raw else { return 0 }
@@ -133,7 +148,8 @@ enum YouTube {
         } else {
             config.timerMode = .elapsed
         }
-        config.timerStartedAt = now
+        // Counting up starts from where the viewer is.
+        config.timerStartedAt = config.timerMode == .elapsed ? now.addingTimeInterval(-TimeInterval(watched)) : now
         config.buttons = [PresenceButton(label: "Watch", url: video.watchURL)]
         return config
     }

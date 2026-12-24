@@ -72,11 +72,28 @@ extension DiscordError: CustomLocalizedStringResourceConvertible {
     }
 }
 
-enum PresetIntentError: Error, CustomLocalizedStringResourceConvertible {
+enum PresetIntentError: LocalizedError, CustomLocalizedStringResourceConvertible {
     case missing
+
+    var errorDescription: String? { "That preset no longer exists in Prism." }
 
     var localizedStringResource: LocalizedStringResource {
         "That preset no longer exists in Prism."
+    }
+}
+
+/// Logs each run and shows a failure inside the app too.
+private func reporting(_ name: String, _ work: () async throws -> String) async throws -> String {
+    PrismStorage.log("Shortcut: \(name)")
+    do {
+        let message = try await work()
+        PrismStorage.shortcutError = nil
+        return message
+    } catch {
+        PrismStorage.shortcutError = "\(name) shortcut failed: \(error.localizedDescription)"
+        PrismStorage.log("Error: \(name): \(error.localizedDescription)")
+        NotificationCenter.default.post(name: .prismStoreChanged, object: nil)
+        throw error
     }
 }
 
@@ -89,17 +106,20 @@ struct LoadPresetIntent: AppIntent {
     var preset: PresetEntity
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let saved = PrismStorage.loadPresets().first(where: { $0.id.uuidString == preset.id }) else {
-            throw PresetIntentError.missing
+        let message = try await reporting("Load Preset") {
+            guard let saved = PrismStorage.loadPresets().first(where: { $0.id.uuidString == preset.id }) else {
+                throw PresetIntentError.missing
+            }
+            var config = saved.config
+            config.restartTimer()
+            // Opening YouTube shouldn't replace the video you shared.
+            if config.title.lowercased() == "youtube", let video = PrismStorage.currentVideo() {
+                config = video
+            }
+            try await DiscordAPI.commit(config)
+            return "Loaded \(saved.name)."
         }
-        var config = saved.config
-        config.restartTimer()
-        // Opening YouTube shouldn't replace the video you shared.
-        if config.title.lowercased() == "youtube", let video = PrismStorage.currentVideo() {
-            config = video
-        }
-        try await DiscordAPI.commit(config)
-        return .result(dialog: "Loaded \(saved.name).")
+        return .result(dialog: "\(message)")
     }
 }
 
@@ -112,29 +132,75 @@ struct SetAppStatusIntent: AppIntent {
     var app: String
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Opening YouTube shouldn't replace the video you shared.
-        if app.trimmed.lowercased() == "youtube", let video = PrismStorage.currentVideo() {
-            try await DiscordAPI.commit(video)
-            return .result(dialog: "Still showing your video.")
-        }
-        var config: PresenceConfig
-        if let preset = PrismStorage.preset(named: app) {
-            config = preset.config
-            if config.largeImage.trimmed.isEmpty, let found = await AppCatalog.lookup(app) {
-                config.largeImage = found.iconURL
+        let message = try await reporting("Set Status to App \(app)") {
+            // Opening YouTube shouldn't replace the video you shared.
+            if app.trimmed.lowercased() == "youtube", let video = PrismStorage.currentVideo() {
+                try await DiscordAPI.commit(video)
+                return "Still showing your video."
             }
-        } else {
-            config = PresenceConfig()
-            if let found = await AppCatalog.lookup(app) {
-                AppCatalog.use(found, in: &config)
-            }
-            config.title = app
-            config.largeImageText = app
+            // Claim the turn now: looking up an icon can take a while.
+            let ticket = PrismStorage.takeTicket()
+            let preset = PrismStorage.preset(named: app)
+            let found = await AppCatalog.lookup(app)
+            guard ticket == PrismStorage.generation else { return "A newer status was sent." }
+            var config = AppStatus.config(named: app, found: found, preset: preset, useRich: PrismStorage.richApps)
+            config.continueTimer(from: PrismStorage.showing)
+            try await DiscordAPI.commit(config)
+            return "Now showing \(app)."
         }
-        config.continueTimer(from: PrismStorage.showing)
-        try await DiscordAPI.commit(config)
-        return .result(dialog: "Now showing \(app).")
+        return .result(dialog: "\(message)")
     }
+}
+
+struct SetGameStatusIntent: AppIntent {
+    static var title: LocalizedStringResource = "Set Status to Game"
+    static var description = IntentDescription("Shows one of the games Discord recognises.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Game")
+    var game: String
+
+    @Parameter(title: "Platform")
+    var platform: IntentPlatform?
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let message = try await reporting("Set Status to Game \(game)") {
+            let ticket = PrismStorage.takeTicket()
+            let games = try await GameCatalog.load()
+            guard let match = GameCatalog.search(game, in: games, limit: 1).first else {
+                throw GameIntentError.missing
+            }
+            guard ticket == PrismStorage.generation else { return "A newer status was sent." }
+            var config = GameCatalog.config(for: match, platform: platform?.rawValue ?? "ios")
+            config.continueTimer(from: PrismStorage.showing)
+            try await DiscordAPI.commit(config)
+            return "Now showing \(match.name)."
+        }
+        return .result(dialog: "\(message)")
+    }
+}
+
+enum GameIntentError: LocalizedError, CustomLocalizedStringResourceConvertible {
+    case missing
+
+    var errorDescription: String? { "Discord's game list has no game by that name." }
+    var localizedStringResource: LocalizedStringResource { "Discord's game list has no game by that name." }
+}
+
+extension GameCatalog.Unavailable: CustomLocalizedStringResourceConvertible {
+    var localizedStringResource: LocalizedStringResource { "Couldn't get Discord's game list." }
+}
+
+enum IntentPlatform: String, AppEnum {
+    case ios, android, desktop, ps5, ps4, xbox, samsung
+    case metaQuest = "meta_quest"
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Platform"
+
+    static var caseDisplayRepresentations: [IntentPlatform: DisplayRepresentation] = [
+        .ios: "iOS", .android: "Android", .desktop: "Desktop", .ps5: "PlayStation 5",
+        .ps4: "PlayStation 4", .xbox: "Xbox", .samsung: "Samsung TV", .metaQuest: "Meta Quest"
+    ]
 }
 
 extension YouTube.BadLink: CustomLocalizedStringResourceConvertible {
@@ -151,12 +217,15 @@ struct YouTubeStatusIntent: AppIntent {
     @Parameter(title: "Video Link")
     var link: String
 
-    @Parameter(title: "Minutes Already Watched")
-    var minutesWatched: Int?
+    @Parameter(title: "Timestamp", description: "Where you are in the video, such as 1:23. Uses the link's time if empty.")
+    var timestamp: String?
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let video = try await DiscordAPI.shareYouTube(link, minutesWatched: minutesWatched)
-        return .result(dialog: "Watching \(video.title).")
+        let message = try await reporting("YouTube") {
+            let video = try await DiscordAPI.shareYouTube(link, timestamp: timestamp)
+            return "Watching \(video.title)."
+        }
+        return .result(dialog: "\(message)")
     }
 }
 
@@ -218,6 +287,8 @@ struct UpdatePresenceIntent: AppIntent {
     var button2URL: String?
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        let message = try await reporting("Update Presence \(appTitle)") {
+            let ticket = PrismStorage.takeTicket()
         var config = PresenceConfig()
         config.title = appTitle
         config.activityType = PrismActivityType(rawValue: activityType.rawValue) ?? .playing
@@ -255,8 +326,11 @@ struct UpdatePresenceIntent: AppIntent {
            let video = PrismStorage.currentVideo() {
             config = video
         }
+        guard ticket == PrismStorage.generation else { return "A newer status was sent." }
         try await DiscordAPI.commit(config)
-        return .result(dialog: "Presence set to \(appTitle).")
+        return "Presence set to \(appTitle)."
+        }
+        return .result(dialog: "\(message)")
     }
 }
 
@@ -288,8 +362,10 @@ struct ClearPresenceIntent: AppIntent {
             PrismStorage.log("Skipped clearing \(app): showing \(showing.title)")
             return .result(dialog: "Kept \(showing.title).")
         }
-        PrismStorage.log("Clear shortcut ran")
-        try await DiscordAPI.commit(.idle)
+        _ = try await reporting("Clear") {
+            try await DiscordAPI.commit(.idle)
+            return "Cleared"
+        }
         return .result(dialog: "Cleared Prism presence.")
     }
 }
@@ -300,7 +376,10 @@ struct RefreshPresenceIntent: AppIntent {
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await DiscordAPI.shared.renew()
+        _ = try await reporting("Keep Alive") {
+            try await DiscordAPI.shared.renew()
+            return "Renewed"
+        }
         return .result(dialog: "Presence renewed.")
     }
 }
@@ -312,6 +391,12 @@ struct PrismAppShortcuts: AppShortcutsProvider {
             phrases: ["Set my status to an app in \(.applicationName)"],
             shortTitle: "Set Status to App",
             systemImageName: "app.badge"
+        )
+        AppShortcut(
+            intent: SetGameStatusIntent(),
+            phrases: ["Set my status to a game in \(.applicationName)"],
+            shortTitle: "Set Status to Game",
+            systemImageName: "gamecontroller"
         )
         AppShortcut(
             intent: YouTubeStatusIntent(),

@@ -7,7 +7,8 @@ const CLIENT_ID = "1585052465496195116";
 const RENEW_MS = 12 * 60 * 1000; // sessions last 20 minutes, leaving room to retry
 const RETRY_MS = 2 * 60 * 1000;
 const MAX_STAY_S = 7 * 24 * 60 * 60;
-const MAX_BODY = 8 * 1024;
+const MAX_BODY = 32 * 1024;
+const MAX_ROTATION = 10;
 
 const api = (env) => env.DISCORD_API || "https://discord.com/api/v10";
 
@@ -28,10 +29,36 @@ function discord(env, path, token, body) {
 const endSession = (env, token, session) =>
   session ? discord(env, "/users/@me/headless-sessions/delete", token, { token: session }).catch(() => {}) : null;
 
+// With a rotation, which entry is due now. Its timer restarts with each turn.
+function activityNow(record) {
+  if (!record.rotation) return record.activity;
+  const step = record.interval * 1000;
+  const turn = Math.floor((Date.now() - record.startedAt) / step);
+  const activity = record.rotation[turn % record.rotation.length];
+  if (!activity.timestamps) return activity;
+  const timestamps = {};
+  for (const [key, value] of Object.entries(activity.timestamps)) {
+    timestamps[key] = String(Number(value) + turn * step);
+  }
+  return { ...activity, timestamps };
+}
+
+// The next renewal, or the next turn of a rotation if that comes first.
+function nextAlarm(record) {
+  let at = Math.min(Date.now() + RENEW_MS, record.until * 1000);
+  if (record.rotation) {
+    const step = record.interval * 1000;
+    const turns = Math.floor((Date.now() - record.startedAt) / step) + 1;
+    at = Math.min(at, record.startedAt + turns * step);
+  }
+  return at;
+}
+
 export class StayOnline extends DurableObject {
   async start(next) {
-    await this.ctx.storage.put("record", { ...next, rev: crypto.randomUUID() });
-    await this.ctx.storage.setAlarm(Math.min(Date.now() + RENEW_MS, next.until * 1000));
+    const record = { ...next, startedAt: Date.now(), rev: crypto.randomUUID() };
+    await this.ctx.storage.put("record", record);
+    await this.ctx.storage.setAlarm(nextAlarm(record));
     // Never delete an earlier session here: it could be the status that was just
     // set under a new token. Anything left over lapses within 20 minutes.
   }
@@ -62,7 +89,7 @@ export class StayOnline extends DurableObject {
     // The activity is re-sent unchanged, so its start time (and timer) carries on.
     const post = (session) =>
       discord(this.env, "/users/@me/headless-sessions", record.token, {
-        activities: [record.activity],
+        activities: [activityNow(record)],
         ...(session ? { token: session } : {}),
       });
 
@@ -96,7 +123,7 @@ export class StayOnline extends DurableObject {
       if (reply.token !== record.session) {
         await this.ctx.storage.put("record", { ...record, session: reply.token });
       }
-      await this.ctx.storage.setAlarm(Math.min(Date.now() + RENEW_MS, record.until * 1000));
+      await this.ctx.storage.setAlarm(nextAlarm(record));
     } else if (res.status === 429 || res.status >= 500) {
       const wait = Number(res.headers.get("Retry-After")) * 1000 || 0;
       await this.ctx.storage.setAlarm(Date.now() + Math.max(wait, RETRY_MS));
@@ -171,7 +198,16 @@ export default {
         return json({ error: "invalid_body" }, 400);
       }
       const { activity, session } = body ?? {};
-      if (activity?.application_id !== CLIENT_ID || typeof session !== "string" || !session) {
+      // Prism can post as one of Discord's games, so any application ID is fine.
+      // The token has already been checked to be Prism's.
+      const valid = (a) => typeof a?.application_id === "string" && /^\d{17,20}$/.test(a.application_id);
+      const rotation = body?.rotation;
+      const interval = Math.floor(Number(body?.interval));
+      if (rotation !== undefined && !(Array.isArray(rotation) && rotation.length > 1 &&
+          rotation.length <= MAX_ROTATION && rotation.every(valid) && interval >= 60 && interval <= 86400)) {
+        return json({ error: "invalid_body" }, 400);
+      }
+      if (!valid(activity) || typeof session !== "string" || !session) {
         return json({ error: "invalid_body" }, 400);
       }
       const now = Date.now() / 1000;
@@ -179,10 +215,10 @@ export default {
       if (!(until > now)) return json({ error: "bad_until" }, 400);
 
       // A video (Watching with an end time) is removed once it finishes.
-      const videoEnd = activity.type === 3 ? Math.ceil(Number(activity.timestamps?.end) / 1000) : 0;
+      const videoEnd = !rotation && activity.type === 3 ? Math.ceil(Number(activity.timestamps?.end) / 1000) : 0;
       const stop = videoEnd > now ? Math.min(until, videoEnd + 60) : until;
 
-      await user.start({ token: auth.token, session, activity, until: stop });
+      await user.start({ token: auth.token, session, activity, until: stop, ...(rotation ? { rotation, interval } : {}) });
       return json({ ok: true, until: stop });
     } catch (error) {
       console.error(error.message);

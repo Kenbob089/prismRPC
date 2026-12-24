@@ -66,16 +66,14 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "xmark.circle", title: "Clear button",
-                              text: "One tap removes your status, including one Stay online was still holding.")
-                    SplashRow(icon: "square.and.arrow.up", title: "Share straight to Prism",
-                              text: "Choose Prism in YouTube's share sheet. No shortcut needed.")
-                    SplashRow(icon: "play.rectangle.fill", title: "Videos stay put",
-                              text: "A bigger thumbnail, and opening YouTube keeps your video showing.")
-                    SplashRow(icon: "app.fill", title: "Rounded app icons",
-                              text: "Turn them on in Settings.")
-                    SplashRow(icon: "exclamationmark.icloud.fill", title: "Clearer sync problems",
-                              text: "Prism now says when a status didn't reach Discord.")
+                    SplashRow(icon: "gamecontroller.fill", title: "Discord games",
+                              text: "Show a real game, and pick PS5, Xbox or another platform.")
+                    SplashRow(icon: "arrow.triangle.2.circlepath", title: "Auto rotation",
+                              text: "Cycle through presets on your own timer, in Settings.")
+                    SplashRow(icon: "slider.horizontal.3", title: "Richer and steadier",
+                              text: "Rich app details, running countdowns, fixed buttons and video timestamps.")
+                    SplashRow(icon: "doc.text.magnifyingglass", title: "Logs",
+                              text: "Shortcut errors now show in the app, with full logs in Settings.")
                 }
                 .padding(24)
             }

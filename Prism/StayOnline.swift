@@ -22,18 +22,25 @@ enum StayOnline {
         }
     }
 
-    static func start(_ activity: DiscordActivity, session: String, token: String, minutes: Int) async throws {
+    static func start(_ activity: DiscordActivity, session: String, token: String, minutes: Int,
+                      rotation: [DiscordActivity] = [], interval: Int = 300) async throws {
         struct Body: Encodable {
             let activity: DiscordActivity
             let session: String
             let until: Int
+            let rotation: [DiscordActivity]?
+            let interval: Int?
         }
         struct Reply: Decodable { let until: Int }
         let until = Int(Date().timeIntervalSince1970) + minutes * 60
-        let body = try JSONEncoder().encode(Body(activity: activity, session: session, until: until))
+        let rotates = rotation.count > 1
+        let body = try JSONEncoder().encode(Body(activity: activity, session: session, until: until,
+                                                 rotation: rotates ? rotation : nil,
+                                                 interval: rotates ? interval : nil))
         let data = try await send("stay", method: "PUT", token: token, body: body)
         let granted = (try? JSONDecoder().decode(Reply.self, from: data))?.until ?? until
         PrismStorage.stayUntil = Date(timeIntervalSince1970: TimeInterval(granted))
+        PrismStorage.serverRotating = rotates
     }
 
     /// `keepStatus` leaves the current status up to lapse on its own.
@@ -43,6 +50,7 @@ enum StayOnline {
         struct Reply: Decodable { let removed: Bool? }
         let data = try await send(keepStatus ? "stay?keep=1" : "stay", method: "DELETE", token: token)
         PrismStorage.stayUntil = nil
+        PrismStorage.serverRotating = false
         return (try? JSONDecoder().decode(Reply.self, from: data))?.removed ?? false
     }
 

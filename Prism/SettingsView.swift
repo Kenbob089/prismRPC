@@ -9,6 +9,10 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.compact) var compact = false
     @AppStorage(AppearanceKey.developer) var showDeveloper = false
     @AppStorage("prism.roundIcons") var roundIcons = false
+    @AppStorage("prism.richApps") var richApps = false
+    @AppStorage("prism.keepCountdowns") var keepCountdowns = false
+    @State var minutes = PrismStorage.rotationMinutes
+    @State var chosen = Set(PrismStorage.rotationPresets)
 
     private let swatches = ["mono", "#5865F2", "#0A84FF", "#00B8A9", "#34C759", "#FF9F0A", "#FF375F", "#BF5AF2"]
 
@@ -18,6 +22,8 @@ struct SettingsView: View {
                 VStack(spacing: 16) {
                     accountCard
                     appearanceCard
+                    statusCard
+                    rotationCard
                     aboutCard
                     developerCard
                     Text("Prism \(AppVersion.current) (\(AppVersion.build))")
@@ -86,9 +92,72 @@ struct SettingsView: View {
         }
     }
 
+    private var statusCard: some View {
+        GlassCard("Statuses", icon: "slider.horizontal.3") {
+            Toggle("Rich app details", isOn: $richApps).prismToggle()
+            Text("Apps like YouTube and Safari get built-in details, with or without a preset. Off: your preset for the app, or just its name and icon.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Toggle("Keep countdowns running", isOn: $keepCountdowns).prismToggle()
+            Text("Switching back to a status picks up its countdown where it would be, instead of starting over.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var rotationCard: some View {
+        GlassCard("Auto rotation", icon: "arrow.triangle.2.circlepath") {
+            Toggle("Rotate presets", isOn: Binding(
+                get: { syncService.rotating },
+                set: { on in
+                    if on {
+                        Task { await syncService.startRotation() }
+                    } else {
+                        syncService.stopRotation()
+                    }
+                }
+            ))
+            .prismToggle()
+            HStack {
+                Text("Every")
+                TextField("Minutes", value: $minutes, format: .number)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .prismField()
+                Text("min")
+                Stepper("Minutes", value: $minutes, in: 1...1440).labelsHidden()
+            }
+            .onChange(of: minutes) { _, value in PrismStorage.rotationMinutes = value }
+            ForEach(syncService.sortedPresets) { preset in
+                let id = preset.id.uuidString
+                Button {
+                    if chosen.remove(id) == nil { chosen.insert(id) }
+                    PrismStorage.rotationPresets = Array(chosen)
+                } label: {
+                    HStack {
+                        Text(preset.name).foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: chosen.contains(id) ? "checkmark.circle.fill" : "circle")
+                    }
+                }
+            }
+            if let error = syncService.lastError {
+                Text(error).font(.footnote).foregroundStyle(.red)
+            }
+            Text("With Stay online on, the server rotates even when Prism is closed. Without it, only while Prism is open. Sending any other status stops it. Changes apply the next time you turn it on.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var aboutCard: some View {
         GlassCard("How it works", icon: "info.circle.fill") {
             Text("Prism talks to Discord straight from this device. Discord keeps a presence for 20 minutes unless it is renewed, or Stay online is switched on. Activity sharing must be on in Discord's privacy settings.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text("Why Discord lists extra permissions")
+                .font(.subheadline.weight(.semibold))
+            Text("Only Discord's Social SDK permission lets an app set your status from a phone, and Discord bundles more into it: seeing and managing your friends list and relationships, reading and updating your activity, activity invites, linking game identities and keeping a live connection. Prism only reads your name and picture and sets or clears your status. With Stay online on, the Prism server holds your sign-in and only uses it for your status.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -98,17 +167,7 @@ struct SettingsView: View {
         GlassCard("Advanced", icon: "wrench.and.screwdriver.fill") {
             Button("Show welcome setup") { UserDefaults.standard.set(Splash.welcome.rawValue, forKey: Splash.requestKey) }
             Button("Show what's new") { UserDefaults.standard.set(Splash.whatsNew.rawValue, forKey: Splash.requestKey) }
-            NavigationLink("Recent activity") {
-                List {
-                    if PrismStorage.activityLog.isEmpty {
-                        Text("Nothing sent yet.")
-                    }
-                    ForEach(Array(PrismStorage.activityLog.enumerated()), id: \.offset) { _, line in
-                        Text(line).font(.footnote.monospacedDigit())
-                    }
-                }
-                .navigationTitle("Recent activity")
-            }
+            NavigationLink("Show logs") { LogsView() }
             Toggle("Show developer details", isOn: $showDeveloper).prismToggle()
             if showDeveloper {
                 detail("Client ID", DiscordAPI.clientID)

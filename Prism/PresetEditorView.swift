@@ -21,7 +21,7 @@ struct PresetEditorView: View {
                 VStack(spacing: 16) {
                     identityCard
                     PresencePreviewCard(config: draft.config)
-                    PresenceEditor(config: $draft.config)
+                    PresenceEditor(config: $draft.config, usesPresets: false)
                 }
                 .padding(16)
             }

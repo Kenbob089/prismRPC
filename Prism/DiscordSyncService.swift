@@ -29,6 +29,10 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     private(set) var stayUntil: Date?
     private(set) var syncIssue: String?
     private(set) var notice: String?
+    private(set) var shortcutError: String?
+    private(set) var rotating = PrismStorage.rotationOn
+
+    private var rotation: Task<Void, Never>?
 
     private var retry: Task<Void, Never>?
 
@@ -64,6 +68,9 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         stayUntil = PrismStorage.stayUntil.flatMap { $0 > Date() ? $0 : nil }
         syncIssue = PrismStorage.syncIssue
         notice = PrismStorage.notice
+        shortcutError = PrismStorage.shortcutError
+        rotating = PrismStorage.rotationOn
+        if !rotating { rotation?.cancel() }
         if isConnected {
             statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
         } else {
@@ -81,6 +88,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
         var updated = config
         updated.ensureTimerRunning()
+        PrismStorage.resumeCountdown(&updated)
         config = updated
 
         do {
@@ -95,6 +103,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     /// Shows a failure once, and tries again by itself after a rate limit.
     private func report(_ error: Error) {
         refreshAccount()
+        PrismStorage.log("Error: \(error.localizedDescription)")
         // The "Not synced" notice already carries the message.
         if syncIssue != error.localizedDescription { lastError = error.localizedDescription }
         guard case DiscordError.rateLimited(let wait) = error, wait <= 300 else { return }
@@ -118,6 +127,11 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     /// Renews a presence that is still showing, and retries one that didn't go through.
     func keepAlive() async {
         guard isConnected, !isBusy else { return }
+        if PrismStorage.rotationOn && PrismStorage.pending == nil {
+            // The server steps through the list itself; otherwise the app has to.
+            if !PrismStorage.serverRotating { runRotation() }
+            return
+        }
         // Don't re-send what was only just sent: that is how rate limits happen.
         let stale = lastSyncDate.map { Date().timeIntervalSince($0) > 5 * 60 } ?? true
         guard PrismStorage.pending != nil || (PrismStorage.showing != nil && stale) else { return }
@@ -160,6 +174,59 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
             lastError = error.localizedDescription
         }
         refreshAccount()
+        if PrismStorage.rotationOn && !PrismStorage.serverRotating { runRotation() }
+    }
+
+    // MARK: - Rotation
+
+    func startRotation() async {
+        guard isConnected, var first = PrismStorage.rotationItems.first, PrismStorage.rotationItems.count > 1 else {
+            lastError = isConnected ? "Choose at least two presets to rotate." : DiscordError.notSignedIn.localizedDescription
+            return
+        }
+        lastError = nil
+        rotation?.cancel()
+        first.restartTimer()
+        PrismStorage.rotationOn = true
+        config = first
+        do {
+            try await DiscordAPI.shared.publish(first, rotating: true)
+            refreshAccount()
+            if !PrismStorage.serverRotating { runRotation() }
+        } catch {
+            report(error)
+        }
+    }
+
+    func stopRotation() {
+        rotation?.cancel()
+        PrismStorage.rotationOn = false
+        rotating = false
+        // Tell the server to stop stepping. It goes back to the first preset.
+        if PrismStorage.serverRotating { Task { await resend() } }
+    }
+
+    /// Without Stay online, iOS only lets the list advance while Prism is open.
+    private func runRotation() {
+        rotation?.cancel()
+        rotation = Task { [weak self] in
+            var index = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(PrismStorage.rotationMinutes * 60))
+                let items = PrismStorage.rotationItems
+                guard !Task.isCancelled, PrismStorage.rotationOn, items.count > 1 else { return }
+                index += 1
+                var next = items[index % items.count]
+                next.restartTimer()
+                self?.config = next
+                do {
+                    try await DiscordAPI.shared.publish(next, rotating: true)
+                    self?.refreshAccount()
+                } catch {
+                    self?.report(error)
+                }
+            }
+        }
     }
 
     func activate(_ preset: PresencePreset) {
@@ -171,6 +238,9 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
     func clearPresence() {
         PrismStorage.forgetVideo()
+        PrismStorage.shortcutError = nil
+        rotation?.cancel()
+        PrismStorage.rotationOn = false
         config = .idle
         lastError = nil
         retry?.cancel()
@@ -189,14 +259,16 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     }
 
     func restartTimer() {
+        PrismStorage.forgetCountdown(config)
         config.restartTimer()
         Task { await sync() }
     }
 
     /// Puts an app picked from search on the profile.
     func show(_ app: AppInfo) {
-        var next = PresenceConfig()
-        AppCatalog.use(app, in: &next)
+        var next = AppStatus.config(named: app.shortName, found: app,
+                                    preset: PrismStorage.preset(named: app.shortName),
+                                    useRich: PrismStorage.richApps)
         next.restartTimer()
         config = next
         Task { await sync() }
