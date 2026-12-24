@@ -66,6 +66,8 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
+                    SplashRow(icon: "xmark.circle", title: "Clear button",
+                              text: "One tap removes your status, including one Stay online was still holding.")
                     SplashRow(icon: "square.and.arrow.up", title: "Share straight to Prism",
                               text: "Choose Prism in YouTube's share sheet. No shortcut needed.")
                     SplashRow(icon: "play.rectangle.fill", title: "Videos stay put",

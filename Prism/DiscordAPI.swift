@@ -160,6 +160,14 @@ actor DiscordAPI {
         try? await refreshProfile()
     }
 
+    /// Ends Prism's access, so nothing holding a copy of it can keep sending.
+    func revoke() async {
+        guard let refresh = PrismStorage.tokens?.refresh else { return }
+        let form = "token=\(refresh)&token_type_hint=refresh_token&client_id=\(Self.clientID)"
+        _ = try? await send("oauth2/token/revoke", method: "POST", body: Data(form.utf8),
+                            contentType: "application/x-www-form-urlencoded")
+    }
+
     /// Name and picture of the signed-in account. The identify scope covers this.
     func refreshProfile() async throws {
         struct User: Decodable {
@@ -218,6 +226,25 @@ actor DiscordAPI {
         // Something newer was sent while we were getting ready.
         guard generation == PrismStorage.generation else { return }
 
+        // What Prism sends takes priority: take down anything the server is still
+        // re-sending before posting a different status, or it would win.
+        var serverNote: String?
+        let mayHold = minutes > 0 || PrismStorage.stayUntil != nil
+        if !PrismStorage.serverSwept || (mayHold && config != PrismStorage.published) {
+            do {
+                let removed = try await StayOnline.stop(token: token, keepStatus: false)
+                PrismStorage.serverSwept = true
+                if removed, let held = PrismStorage.sessionToken {
+                    await deleteQuietly(held, token: token)
+                    PrismStorage.sessionToken = nil
+                }
+            } catch {
+                if mayHold { serverNote = error.localizedDescription }
+                PrismStorage.log(error.localizedDescription)
+            }
+            guard generation == PrismStorage.generation else { return }
+        }
+
         let previous = PrismStorage.sessionToken
         // A session this old has lapsed. Posting to it can succeed and show nothing.
         var session = PrismStorage.sessionIsLive ? previous : nil
@@ -265,12 +292,12 @@ actor DiscordAPI {
         PrismStorage.published = config
         PrismStorage.pending = nil
         PrismStorage.syncIssue = nil
-        PrismStorage.notice = note
+        PrismStorage.notice = note ?? serverNote.map { "Sent to Discord. " + $0 }
         PrismStorage.markSynced()
         PrismStorage.log("Sent \(config.title)")
 
         // Don't leave an abandoned session showing beside the new one.
-        if let previous, previous != current {
+        if let previous, previous != current, session != previous {
             await deleteQuietly(previous, token: token)
         }
 
@@ -310,10 +337,11 @@ actor DiscordAPI {
         }
     }
 
-    func clear() async throws {
+    /// `everywhere` also asks the server, even if Prism thinks it holds nothing.
+    func clear(everywhere: Bool = false) async throws {
         let generation = PrismStorage.generation
         do {
-            try await remove(generation: generation)
+            try await remove(generation: generation, everywhere: everywhere)
         } catch {
             if generation == PrismStorage.generation {
                 PrismStorage.pending = .idle
@@ -328,11 +356,11 @@ actor DiscordAPI {
         }
     }
 
-    private func remove(generation: Int) async throws {
+    private func remove(generation: Int, everywhere: Bool) async throws {
         // Stop renewals first, or the server would bring the status back.
         // If the server can't be reached, still clear Discord, then report it.
         var serverError: Error?
-        if PrismStorage.stayUntil != nil {
+        if everywhere || PrismStorage.stayMinutes > 0 || PrismStorage.stayUntil != nil {
             do {
                 try await StayOnline.stop(token: try await accessToken(), keepStatus: false)
             } catch {

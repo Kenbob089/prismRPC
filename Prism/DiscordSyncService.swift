@@ -172,7 +172,20 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     func clearPresence() {
         PrismStorage.forgetVideo()
         config = .idle
-        Task { await sync() }
+        lastError = nil
+        retry?.cancel()
+        PrismStorage.generation += 1
+        Task {
+            isBusy = true
+            defer { isBusy = false }
+            do {
+                try await DiscordAPI.shared.clear(everywhere: true)
+                refreshAccount()
+                statusMessage = "Presence cleared"
+            } catch {
+                report(error)
+            }
+        }
     }
 
     func restartTimer() {
@@ -389,7 +402,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         lastError = nil
         retry?.cancel()
         Task {
-            try? await DiscordAPI.shared.clear()
+            try? await DiscordAPI.shared.clear(everywhere: true)
+            await DiscordAPI.shared.revoke()
             PrismStorage.signOut()
             refreshAccount()
         }

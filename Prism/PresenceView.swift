@@ -135,6 +135,17 @@ struct PresenceView: View {
             .buttonStyle(PrismButtonStyle())
             .disabled(syncService.isBusy || !syncService.isConnected)
 
+            Button {
+                syncService.clearPresence()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 50, height: 50)
+                    .prismCircleGlass()
+            }
+            .disabled(syncService.isBusy || !syncService.isConnected)
+            .accessibilityLabel("Clear status")
+
             Menu {
                 Button {
                     newPreset = PresencePreset(
@@ -152,11 +163,6 @@ struct PresenceView: View {
                     Label("Restart timer", systemImage: "arrow.counterclockwise")
                 }
                 .disabled(syncService.config.timerMode == .off)
-                Button(role: .destructive) {
-                    syncService.clearPresence()
-                } label: {
-                    Label("Clear presence", systemImage: "xmark.circle")
-                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.title3.weight(.semibold))

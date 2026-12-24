@@ -39,7 +39,9 @@ export class StayOnline extends DurableObject {
   async stop(token, keepStatus) {
     const old = await this.ctx.storage.get("record");
     await this.wipe();
-    if (old && !keepStatus) await endSession(this.env, token, old.session);
+    if (!old || keepStatus) return false;
+    await endSession(this.env, token, old.session);
+    return true;
   }
 
   async wipe() {
@@ -65,9 +67,13 @@ export class StayOnline extends DurableObject {
       });
 
     let res, reply;
+    let created = false;
     try {
       res = await post(record.session);
-      if (res.status === 400 || res.status === 404) res = await post(null);
+      if (res.status === 400 || res.status === 404) {
+        created = true;
+        res = await post(null);
+      }
       reply = res.ok ? await res.json() : null;
     } catch {
       await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
@@ -77,8 +83,11 @@ export class StayOnline extends DurableObject {
     // The user may have changed or stopped the status while we were waiting.
     const current = await this.ctx.storage.get("record");
     if (!current || current.rev !== record.rev) {
-      // Only remove what we posted if the user has since cleared their status.
-      if (reply && !current) await endSession(this.env, record.token, reply.token);
+      // Remove what we posted if it would linger: the status was cleared, or we
+      // had to open a new session for what is now an old status.
+      if (reply && (!current || (created && reply.token !== current.session))) {
+        await endSession(this.env, record.token, reply.token);
+      }
       if (current) await this.ctx.storage.setAlarm(Date.now()); // re-send the newer status
       return;
     }
@@ -148,8 +157,8 @@ export default {
       const user = env.STAY.get(env.STAY.idFromName(auth.userId));
 
       if (request.method === "DELETE") {
-        await user.stop(auth.token, url.searchParams.get("keep") === "1");
-        return json({ ok: true });
+        const removed = await user.stop(auth.token, url.searchParams.get("keep") === "1");
+        return json({ ok: true, removed });
       }
       if (request.method !== "PUT") return json({ error: "not_found" }, 404);
 

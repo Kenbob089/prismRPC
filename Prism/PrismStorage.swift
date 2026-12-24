@@ -86,6 +86,12 @@ enum PrismStorage {
         set { defaults.set(newValue, forKey: "prism.notice") }
     }
 
+    /// False until the server has been told to drop anything left from before.
+    static var serverSwept: Bool {
+        get { defaults.bool(forKey: "prism.serverSwept") }
+        set { defaults.set(newValue, forKey: "prism.serverSwept") }
+    }
+
     static var roundIcons: Bool {
         get { defaults.bool(forKey: "prism.roundIcons") }
         set { defaults.set(newValue, forKey: "prism.roundIcons") }
@@ -145,6 +151,7 @@ enum PrismStorage {
         pending = nil
         syncIssue = nil
         notice = nil
+        serverSwept = false
         forgetVideo()
     }
 

@@ -37,9 +37,13 @@ enum StayOnline {
     }
 
     /// `keepStatus` leaves the current status up to lapse on its own.
-    static func stop(token: String, keepStatus: Bool) async throws {
-        _ = try await send(keepStatus ? "stay?keep=1" : "stay", method: "DELETE", token: token)
+    /// Returns true if the server was holding a status and has taken it down.
+    @discardableResult
+    static func stop(token: String, keepStatus: Bool) async throws -> Bool {
+        struct Reply: Decodable { let removed: Bool? }
+        let data = try await send(keepStatus ? "stay?keep=1" : "stay", method: "DELETE", token: token)
         PrismStorage.stayUntil = nil
+        return (try? JSONDecoder().decode(Reply.self, from: data))?.removed ?? false
     }
 
     private static func send(_ path: String, method: String, token: String, body: Data? = nil) async throws -> Data {
