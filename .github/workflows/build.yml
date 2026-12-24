@@ -124,12 +124,22 @@ jobs:
           fi
 
           APP_NAME=$(basename "$APP_PATH" .app)
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_PATH/Info.plist")
+          IPA_NAME="${APP_NAME}-${VERSION}-build${BUILD}.ipa"
           rm -rf build/Payload build/output
           mkdir -p build/Payload build/output
           cp -R "$APP_PATH" build/Payload/
           cd build
-          zip -qry "output/${APP_NAME}.ipa" Payload
-          echo "Created build/output/${APP_NAME}.ipa"
+          zip -qry "output/${IPA_NAME}" Payload
+          unzip -tq "output/${IPA_NAME}"
+          echo "Created build/output/${IPA_NAME}"
+          {
+            echo "APP_NAME=$APP_NAME"
+            echo "VERSION=$VERSION"
+            echo "BUILD=$BUILD"
+            echo "IPA_PATH=build/output/$IPA_NAME"
+          } >> "$GITHUB_ENV"
 
       - name: Upload .ipa artifact
         if: success()
@@ -138,3 +148,15 @@ jobs:
           name: ios-ipa
           path: build/output/*.ipa
           if-no-files-found: error
+
+      # A release lets the .ipa be downloaded directly, with no zip around it.
+      - name: Publish GitHub release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${VERSION}-build${BUILD}-run${GITHUB_RUN_NUMBER}" "$IPA_PATH" \
+            --title "${APP_NAME} ${VERSION} (build ${BUILD})" \
+            --notes "Unsigned IPA for sideloading. Built from ${GITHUB_REF_NAME}." \
+            --target "$(git rev-parse HEAD)" \
+            --latest
