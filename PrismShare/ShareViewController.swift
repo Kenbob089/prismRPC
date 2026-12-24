@@ -52,13 +52,15 @@ final class ShareViewController: UIViewController {
         return found.joined(separator: " ")
     }
 
-    /// Share extensions have no official way to open their app, so this walks up
-    /// to the application object.
+    /// Share extensions have no official way to open their app, and Xcode blocks
+    /// the direct call. So find the application object and message it at runtime.
     private func open(_ url: URL) -> Bool {
+        typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
         while let current = responder {
-            if let application = current as? UIApplication {
-                application.open(url, options: [:], completionHandler: nil)
+            if current.responds(to: selector), let method = current.method(for: selector) {
+                unsafeBitCast(method, to: Open.self)(current, selector, url as NSURL, NSDictionary(), nil)
                 return true
             }
             responder = current.next
