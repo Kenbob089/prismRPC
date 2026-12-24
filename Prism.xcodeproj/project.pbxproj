@@ -26,6 +26,7 @@
 		A10000100011000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100011000000000001 /* SettingsView.swift */; };
 		A10000200000000000000001 /* AppCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000200000000000000001 /* AppCatalog.swift */; };
 		A10000200001000000000001 /* AppSearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000200001000000000001 /* AppSearchSheet.swift */; };
+		A10000300000000000000001 /* StayOnline.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000300000000000000001 /* StayOnline.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -50,6 +51,7 @@
 		B10000100011000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		B10000200000000000000001 /* AppCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCatalog.swift; sourceTree = "<group>"; };
 		B10000200001000000000001 /* AppSearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSearchSheet.swift; sourceTree = "<group>"; };
+		B10000300000000000000001 /* StayOnline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StayOnline.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -92,6 +94,7 @@
 				B10000100011000000000001 /* SettingsView.swift */,
 				B10000200000000000000001 /* AppCatalog.swift */,
 				B10000200001000000000001 /* AppSearchSheet.swift */,
+				B10000300000000000000001 /* StayOnline.swift */,
 				B10000040000000000000001 /* Assets.xcassets */,
 				B10000050000000000000001 /* Info.plist */,
 			);
@@ -179,6 +182,7 @@
 				A10000020000000000000001 /* ContentView.swift in Sources */,
 				A10000030000000000000001 /* DiscordSyncService.swift in Sources */,
 				A10000050000000000000001 /* PrismIntents.swift in Sources */,
+				A10000300000000000000001 /* StayOnline.swift in Sources */,
 				A10000200001000000000001 /* AppSearchSheet.swift in Sources */,
 				A10000200000000000000001 /* AppCatalog.swift in Sources */,
 				A10000100000000000000001 /* Models.swift in Sources */,

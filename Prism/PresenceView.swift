@@ -13,6 +13,7 @@ struct PresenceView: View {
             ScrollView {
                 VStack(spacing: compact ? 10 : 16) {
                     connectionCard
+                    if syncService.isConnected { stayCard }
                     PresencePreviewCard(config: service.config)
                     PresenceEditor(config: $service.config) {
                         Task { await syncService.sync() }
@@ -72,6 +73,41 @@ struct PresenceView: View {
                     .foregroundStyle(.red)
             }
         }
+    }
+
+    private var stayCard: some View {
+        GlassCard("Stay online", icon: "clock.arrow.circlepath") {
+            HStack {
+                Text("Keep status for")
+                Spacer()
+                Picker("Keep status for", selection: stayMinutes) {
+                    ForEach(StayOnline.options, id: \.minutes) { option in
+                        Text(option.label).tag(option.minutes)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            if let until = syncService.stayUntil {
+                Text("Online until \(until.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.subheadline.weight(.semibold))
+            }
+            if syncService.stayMinutes > 0 && syncService.stayUntil == nil {
+                Text("Starts with the next status you send.")
+                    .font(.subheadline)
+            }
+            Text(syncService.stayMinutes == 0
+                 ? "Off: Discord drops your status after 20 minutes unless Prism renews it."
+                 : "While on, your status and Discord sign-in token are stored on the Prism server, which renews the status for you. Clearing or turning this off deletes them.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var stayMinutes: Binding<Int> {
+        Binding(
+            get: { syncService.stayMinutes },
+            set: { value in Task { await syncService.setStayOnline(minutes: value) } }
+        )
     }
 
     private var actionBar: some View {

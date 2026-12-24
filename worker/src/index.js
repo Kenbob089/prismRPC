@@ -1,0 +1,152 @@
+// Prism "Stay online": renews a user's Discord status so it outlasts 20 minutes.
+// Optional and per user. Each user gets one Durable Object with its own alarm.
+import { DurableObject } from "cloudflare:workers";
+
+const CLIENT_ID = "1585052465496195116";
+const RENEW_MS = 12 * 60 * 1000; // sessions last 20 minutes, leaving room to retry
+const RETRY_MS = 2 * 60 * 1000;
+const MAX_STAY_S = 7 * 24 * 60 * 60;
+const MAX_BODY = 8 * 1024;
+
+const api = (env) => env.DISCORD_API || "https://discord.com/api/v10";
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  });
+
+function discord(env, path, token, body) {
+  return fetch(`${api(env)}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+const endSession = (env, token, session) =>
+  session ? discord(env, "/users/@me/headless-sessions/delete", token, { token: session }).catch(() => {}) : null;
+
+export class StayOnline extends DurableObject {
+  async start(next) {
+    const old = await this.ctx.storage.get("record");
+    await this.ctx.storage.put("record", { ...next, rev: crypto.randomUUID() });
+    await this.ctx.storage.setAlarm(Math.min(Date.now() + RENEW_MS, next.until * 1000));
+    // If we had to open a replacement session earlier, don't leave it behind.
+    if (old && old.session !== next.session) await endSession(this.env, next.token, old.session);
+  }
+
+  async stop(token, keepStatus) {
+    const old = await this.ctx.storage.get("record");
+    await this.wipe();
+    if (old && !keepStatus) await endSession(this.env, token, old.session);
+  }
+
+  async wipe() {
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  async alarm() {
+    const record = await this.ctx.storage.get("record");
+    if (!record) return;
+
+    if (Date.now() >= record.until * 1000) {
+      await this.wipe();
+      await endSession(this.env, record.token, record.session);
+      return;
+    }
+
+    // The activity is re-sent unchanged, so its start time (and timer) carries on.
+    const post = (session) =>
+      discord(this.env, "/users/@me/headless-sessions", record.token, {
+        activities: [record.activity],
+        ...(session ? { token: session } : {}),
+      });
+
+    let res, reply;
+    try {
+      res = await post(record.session);
+      if (res.status === 400 || res.status === 404) res = await post(null);
+      reply = res.ok ? await res.json() : null;
+    } catch {
+      await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
+      return;
+    }
+
+    // The user may have changed or stopped the status while we were waiting.
+    const current = await this.ctx.storage.get("record");
+    if (!current || current.rev !== record.rev) {
+      if (reply && reply.token !== current?.session) await endSession(this.env, record.token, reply.token);
+      if (current) await this.ctx.storage.setAlarm(Date.now()); // re-send the newer status
+      return;
+    }
+
+    if (reply) {
+      if (reply.token !== record.session) {
+        await this.ctx.storage.put("record", { ...record, session: reply.token });
+      }
+      await this.ctx.storage.setAlarm(Math.min(Date.now() + RENEW_MS, record.until * 1000));
+    } else if (res.status === 429 || res.status >= 500) {
+      const wait = Number(res.headers.get("Retry-After")) * 1000 || 0;
+      await this.ctx.storage.setAlarm(Date.now() + Math.max(wait, RETRY_MS));
+    } else {
+      await this.wipe(); // token revoked or activity refused: nothing left to do
+    }
+  }
+}
+
+// Accepts only Discord tokens that were issued to Prism.
+async function authenticate(request, env) {
+  const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("Authorization") || "");
+  if (!match) return { error: json({ error: "missing_token" }, 401) };
+  const res = await discord(env, "/oauth2/@me", match[1]);
+  if (res.status === 401) return { error: json({ error: "invalid_token" }, 401) };
+  if (!res.ok) return { error: json({ error: "discord_unavailable" }, res.status === 429 ? 429 : 502) };
+  const info = await res.json();
+  if (info.application?.id !== CLIENT_ID || !info.user?.id) return { error: json({ error: "wrong_app" }, 403) };
+  return { token: match[1], userId: info.user.id, expires: Date.parse(info.expires) / 1000 };
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const route = `${request.method} ${url.pathname}`;
+    try {
+      if (route === "GET /") return json({ status: "ok", service: "prism-bridge", stayOnline: true });
+      if (url.pathname !== "/stay") return json({ error: "not_found" }, 404);
+
+      const auth = await authenticate(request, env);
+      if (auth.error) return auth.error;
+      const user = env.STAY.get(env.STAY.idFromName(auth.userId));
+
+      if (request.method === "DELETE") {
+        await user.stop(auth.token, url.searchParams.get("keep") === "1");
+        return json({ ok: true });
+      }
+      if (request.method !== "PUT") return json({ error: "not_found" }, 404);
+
+      const text = await request.text();
+      if (text.length > MAX_BODY) return json({ error: "too_large" }, 413);
+      let body;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return json({ error: "invalid_body" }, 400);
+      }
+      const { activity, session } = body ?? {};
+      if (activity?.application_id !== CLIENT_ID || typeof session !== "string" || !session) {
+        return json({ error: "invalid_body" }, 400);
+      }
+      const now = Date.now() / 1000;
+      const until = Math.floor(Math.min(Number(body.until) || 0, now + MAX_STAY_S, auth.expires - 300));
+      if (!(until > now)) return json({ error: "bad_until" }, 400);
+
+      await user.start({ token: auth.token, session, activity, until });
+      return json({ ok: true, until });
+    } catch (error) {
+      console.error(error.message);
+      return json({ error: "internal_error" }, 500);
+    }
+  },
+};

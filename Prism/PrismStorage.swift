@@ -42,6 +42,30 @@ enum PrismStorage {
         set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: profileKey) }
     }
 
+    static var stayMinutes: Int {
+        get { defaults.integer(forKey: "prism.stay.minutes") }
+        set { defaults.set(newValue, forKey: "prism.stay.minutes") }
+    }
+
+    static var stayUntil: Date? {
+        get { defaults.object(forKey: "prism.stay.until") as? Date }
+        set { defaults.set(newValue, forKey: "prism.stay.until") }
+    }
+
+    /// The config last sent to Discord, which may differ from unsent edits.
+    static var published: PresenceConfig? {
+        get { defaults.data(forKey: "prism.published").flatMap { try? JSONDecoder().decode(PresenceConfig.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "prism.published") }
+    }
+
+    /// What Discord should be showing right now, if anything.
+    static var showing: PresenceConfig? {
+        guard sessionToken != nil else { return nil }
+        let recent = (defaults.object(forKey: lastSync) as? Date).map { Date().timeIntervalSince($0) < 20 * 60 } ?? false
+        let held = stayUntil.map { $0 > Date() } ?? false
+        return recent || held ? published : nil
+    }
+
     static func markSynced() {
         defaults.set(Date(), forKey: lastSync)
     }
@@ -50,6 +74,8 @@ enum PrismStorage {
         tokens = nil
         sessionToken = nil
         profile = nil
+        published = nil
+        stayUntil = nil
     }
 
     static func loadConfig() -> PresenceConfig {

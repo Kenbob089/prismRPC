@@ -78,7 +78,7 @@ struct SettingsView: View {
 
     private var aboutCard: some View {
         GlassCard("How it works", icon: "info.circle.fill") {
-            Text("Prism talks to Discord straight from this device. Discord keeps a presence for 20 minutes unless it is renewed. Activity sharing must be on in Discord's privacy settings.")
+            Text("Prism talks to Discord straight from this device. Discord keeps a presence for 20 minutes unless it is renewed, or Stay online is switched on. Activity sharing must be on in Discord's privacy settings.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

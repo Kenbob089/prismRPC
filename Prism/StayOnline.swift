@@ -1,0 +1,55 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// Optional: a server re-sends the status so it lasts beyond Discord's 20 minutes.
+/// Only used while the user has it switched on.
+enum StayOnline {
+    static var server = "https://prism-bridge.kenbob.workers.dev"
+
+    static let options: [(minutes: Int, label: String)] = [
+        (0, "Off"), (60, "1 hour"), (240, "4 hours"), (720, "12 hours"),
+        (1440, "24 hours"), (10_080, "7 days")
+    ]
+
+    struct Failure: LocalizedError {
+        let status: Int
+        var errorDescription: String? {
+            "Stay online didn't work (server HTTP \(status))."
+        }
+    }
+
+    static func start(_ activity: DiscordActivity, session: String, token: String, minutes: Int) async throws {
+        struct Body: Encodable {
+            let activity: DiscordActivity
+            let session: String
+            let until: Int
+        }
+        struct Reply: Decodable { let until: Int }
+        let until = Int(Date().timeIntervalSince1970) + minutes * 60
+        let body = try JSONEncoder().encode(Body(activity: activity, session: session, until: until))
+        let data = try await send("stay", method: "PUT", token: token, body: body)
+        let granted = (try? JSONDecoder().decode(Reply.self, from: data))?.until ?? until
+        PrismStorage.stayUntil = Date(timeIntervalSince1970: TimeInterval(granted))
+    }
+
+    /// `keepStatus` leaves the current status up to lapse on its own.
+    static func stop(token: String, keepStatus: Bool) async throws {
+        _ = try await send(keepStatus ? "stay?keep=1" : "stay", method: "DELETE", token: token)
+        PrismStorage.stayUntil = nil
+    }
+
+    private static func send(_ path: String, method: String, token: String, body: Data? = nil) async throws -> Data {
+        var request = URLRequest(url: URL(string: "\(server)/\(path)")!)
+        request.httpMethod = method
+        request.timeoutInterval = 15
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(status) else { throw Failure(status: status) }
+        return data
+    }
+}

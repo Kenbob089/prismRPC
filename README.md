@@ -11,9 +11,17 @@ with their own Discord account. No server, computer or shared key.
 Install the IPA, open Prism, tap Connect, then Sync Presence. Turn on activity sharing in
 Discord's privacy settings.
 
+## Stay online (optional)
+Discord drops a status after 20 minutes. With **Stay online** switched on in the app, the
+server in `worker/` renews it for the chosen time. It holds that user's status and Discord
+access token only until then.
+
+Deploy: in Cloudflare, open the `prism-bridge` Worker > Settings > Build > connect this
+repository. Set the branch, set the root directory to `worker`, keep `npx wrangler deploy`.
+The free plan allows roughly 700 people with Stay online at once.
+
 ## Limits
-- Discord drops a presence after 20 minutes unless it is renewed (open Prism, or run the
-  "Keep Prism Presence Alive" shortcut).
+- Without Stay online, a status lasts 20 minutes unless Prism or a shortcut renews it.
 - Presence uses Discord's headless-sessions endpoint. It is covered by the
   `sdk.social_layer_presence` permission but is not in Discord's official API docs,
   so Discord could change it.

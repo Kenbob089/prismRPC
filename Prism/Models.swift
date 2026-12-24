@@ -124,6 +124,17 @@ struct PresenceConfig: Codable, Equatable {
         }
     }
 
+    /// Re-sending the status that is already showing keeps its timer going.
+    mutating func continueTimer(from shown: PresenceConfig?, at now: Date = Date()) {
+        if let shown, shown.title == title, shown.timerMode == timerMode,
+           shown.countdownSeconds == countdownSeconds, let start = shown.timerStartedAt {
+            timerStartedAt = start
+            ensureTimerRunning(at: now)
+        } else {
+            restartTimer(at: now)
+        }
+    }
+
     mutating func restartTimer(at now: Date = Date()) {
         timerStartedAt = timerMode == .off ? nil : now
     }

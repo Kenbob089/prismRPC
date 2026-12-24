@@ -175,7 +175,15 @@ actor DiscordAPI {
             try await clear()
             return
         }
+        var config = config
+        if config.timerMode != .off && config.timerStartedAt == nil { config.restartTimer() }
+        let minutes = PrismStorage.stayMinutes
         var token = try await accessToken()
+        // The server can only renew for as long as the token it holds is valid.
+        let wanted = min(TimeInterval(minutes * 60 + 600), 6 * 24 * 3600)
+        if minutes > 0, let expiry = PrismStorage.tokens?.expiresAt, expiry.timeIntervalSinceNow < wanted {
+            token = try await accessToken(forceRefresh: true)
+        }
         let activity = DiscordActivity(config, applicationID: Self.clientID, assetIDs: await assetIDs(for: config))
         var session = PrismStorage.sessionToken
 
@@ -194,11 +202,49 @@ actor DiscordAPI {
 
         struct Reply: Decodable { let token: String }
         PrismStorage.sessionToken = (try? JSONDecoder().decode(Reply.self, from: data))?.token ?? session
+        PrismStorage.published = config
         PrismStorage.markSynced()
+
+        if minutes > 0, let current = PrismStorage.sessionToken {
+            try await StayOnline.start(activity, session: current, token: token, minutes: minutes)
+        } else if PrismStorage.stayUntil != nil {
+            try await StayOnline.stop(token: token, keepStatus: true)
+        }
+    }
+
+    /// Re-sends what is already showing, without touching its timer.
+    func renew() async throws {
+        guard var shown = PrismStorage.published else { return }
+        if shown.timerStartedAt == nil { shown.ensureTimerRunning() }
+        try await publish(shown)
+    }
+
+    /// Applies a change to the Stay online setting.
+    func setStayOnline(minutes: Int) async throws {
+        PrismStorage.stayMinutes = minutes
+        if PrismStorage.showing != nil {
+            try await renew()
+        } else if minutes == 0, PrismStorage.stayUntil != nil {
+            try await StayOnline.stop(token: try await accessToken(), keepStatus: true)
+        }
     }
 
     func clear() async throws {
-        guard let session = PrismStorage.sessionToken else { return }
+        // Stop renewals first, or the server would bring the status back.
+        // If the server can't be reached, still clear Discord, then report it.
+        var serverError: Error?
+        if PrismStorage.stayUntil != nil {
+            do {
+                try await StayOnline.stop(token: try await accessToken(), keepStatus: false)
+            } catch {
+                serverError = error
+            }
+        }
+        PrismStorage.published = nil
+        guard let session = PrismStorage.sessionToken else {
+            if let serverError { throw serverError }
+            return
+        }
         let token = try await accessToken()
         let body = try JSONSerialization.data(withJSONObject: ["token": session])
         let (data, status) = try await send("users/@me/headless-sessions/delete", method: "POST",
@@ -207,6 +253,7 @@ actor DiscordAPI {
         guard (200...299).contains(status) || status == 400 || status == 404 else { throw failure(status, data) }
         PrismStorage.sessionToken = nil
         PrismStorage.markSynced()
+        if let serverError { throw serverError }
     }
 
     private func postSession(_ activity: DiscordActivity, session: String?, token: String) async throws -> (Data, Int) {

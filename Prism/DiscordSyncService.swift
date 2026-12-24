@@ -25,6 +25,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     private(set) var statusMessage = "Not connected"
     private(set) var lastError: String?
     private(set) var lastSyncDate: Date?
+    private(set) var stayMinutes = PrismStorage.stayMinutes
+    private(set) var stayUntil: Date?
 
     private var authSession: ASWebAuthenticationSession?
     private var pendingCodeVerifier: String?
@@ -54,6 +56,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         avatarURL = PrismStorage.profile?.avatarURL
         lastSyncDate = UserDefaults.standard.object(forKey: PrismStorage.lastSync) as? Date
         isConnected = PrismStorage.tokens != nil
+        stayMinutes = PrismStorage.stayMinutes
+        stayUntil = PrismStorage.stayUntil.flatMap { $0 > Date() ? $0 : nil }
         if isConnected {
             statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
         } else {
@@ -82,15 +86,26 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         }
     }
 
-    /// True while Discord should still be showing what Prism sent.
-    var isLive: Bool {
-        guard PrismStorage.sessionToken != nil, let date = lastSyncDate else { return false }
-        return Date().timeIntervalSince(date) < DiscordAPI.sessionLifetime
-    }
-
     /// Renews a presence that is still showing, so it doesn't lapse while Prism is open.
     func keepAlive() async {
-        if isConnected && !isBusy && isLive { await sync() }
+        guard isConnected, !isBusy, PrismStorage.showing != nil else { return }
+        do {
+            try await DiscordAPI.shared.renew()
+        } catch {
+            lastError = error.localizedDescription
+        }
+        refreshAccount()
+    }
+
+    func setStayOnline(minutes: Int) async {
+        lastError = nil
+        stayMinutes = minutes
+        do {
+            try await DiscordAPI.shared.setStayOnline(minutes: minutes)
+        } catch {
+            lastError = error.localizedDescription
+        }
+        refreshAccount()
     }
 
     func activate(_ preset: PresencePreset) {

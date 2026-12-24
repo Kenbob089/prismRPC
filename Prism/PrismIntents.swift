@@ -122,7 +122,7 @@ struct SetAppStatusIntent: AppIntent {
             config.title = app
             config.largeImageText = app
         }
-        config.restartTimer()
+        config.continueTimer(from: PrismStorage.showing)
         try await DiscordAPI.commit(config)
         return .result(dialog: "Now showing \(app).")
     }
@@ -218,7 +218,7 @@ struct UpdatePresenceIntent: AppIntent {
             config.largeImage = await AppCatalog.lookup(appTitle)?.iconURL ?? ""
         }
         config.normalize()
-        config.restartTimer()
+        config.continueTimer(from: PrismStorage.showing)
         try await DiscordAPI.commit(config)
         return .result(dialog: "Presence set to \(appTitle).")
     }
@@ -241,9 +241,7 @@ struct RefreshPresenceIntent: AppIntent {
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        var config = PrismStorage.loadConfig()
-        config.ensureTimerRunning()
-        try await DiscordAPI.commit(config)
+        try await DiscordAPI.shared.renew()
         return .result(dialog: "Presence renewed.")
     }
 }
