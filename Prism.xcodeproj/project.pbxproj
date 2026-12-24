@@ -29,7 +29,36 @@
 		A10000300000000000000001 /* StayOnline.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000300000000000000001 /* StayOnline.swift */; };
 		A10000400000000000000001 /* YouTube.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000400000000000000001 /* YouTube.swift */; };
 		A10000400001000000000001 /* Onboarding.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000400001000000000001 /* Onboarding.swift */; };
+		A10000500000000000000001 /* IconShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000500000000000000001 /* IconShape.swift */; };
+		A20000010000000000000001 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000010000000000000001 /* ShareViewController.swift */; };
+		A20000020000000000000001 /* YouTube.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000400000000000000001 /* YouTube.swift */; };
+		A20000030000000000000001 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* Models.swift */; };
+		A20000040000000000000001 /* PrismShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* PrismShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		E20000030000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E10000020000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E20000010000000000000001;
+			remoteInfo = PrismShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C20000030000000000000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A20000040000000000000001 /* PrismShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		B10000000000000000000001 /* Prism.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Prism.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -56,10 +85,21 @@
 		B10000300000000000000001 /* StayOnline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StayOnline.swift; sourceTree = "<group>"; };
 		B10000400000000000000001 /* YouTube.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTube.swift; sourceTree = "<group>"; };
 		B10000400001000000000001 /* Onboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Onboarding.swift; sourceTree = "<group>"; };
+		B10000500000000000000001 /* IconShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconShape.swift; sourceTree = "<group>"; };
+		B20000000000000000000001 /* PrismShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PrismShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000010000000000000001 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		B20000020000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		C10000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C20000010000000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -73,6 +113,7 @@
 			isa = PBXGroup;
 			children = (
 				D10000020000000000000001 /* Prism */,
+				D20000020000000000000001 /* PrismShare */,
 				D10000030000000000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -101,6 +142,7 @@
 				B10000300000000000000001 /* StayOnline.swift */,
 				B10000400000000000000001 /* YouTube.swift */,
 				B10000400001000000000001 /* Onboarding.swift */,
+				B10000500000000000000001 /* IconShape.swift */,
 				B10000040000000000000001 /* Assets.xcassets */,
 				B10000050000000000000001 /* Info.plist */,
 			);
@@ -111,8 +153,18 @@
 			isa = PBXGroup;
 			children = (
 				B10000000000000000000001 /* Prism.app */,
+				B20000000000000000000001 /* PrismShare.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		D20000020000000000000001 /* PrismShare */ = {
+			isa = PBXGroup;
+			children = (
+				B20000010000000000000001 /* ShareViewController.swift */,
+				B20000020000000000000001 /* Info.plist */,
+			);
+			path = PrismShare;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -125,15 +177,33 @@
 				C10000020000000000000001 /* Sources */,
 				C10000010000000000000001 /* Frameworks */,
 				C10000030000000000000001 /* Resources */,
+				C20000030000000000000001 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				E20000040000000000000001 /* PBXTargetDependency */,
 			);
 			name = Prism;
 			productName = Prism;
 			productReference = B10000000000000000000001 /* Prism.app */;
 			productType = "com.apple.product-type.application";
+		};
+		E20000010000000000000001 /* PrismShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F20000100000000000000001 /* Build configuration list for PBXNativeTarget "PrismShare" */;
+			buildPhases = (
+				C20000020000000000000001 /* Sources */,
+				C20000010000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PrismShare;
+			productName = PrismShare;
+			productReference = B20000000000000000000001 /* PrismShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -146,6 +216,9 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					E10000010000000000000001 = {
+	CreatedOnToolsVersion = 16.0;
+					};
+					E20000010000000000000001 = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
@@ -164,6 +237,7 @@
 			projectRoot = "";
 			targets = (
 				E10000010000000000000001 /* Prism */,
+				E20000010000000000000001 /* PrismShare */,
 			);
 		};
 /* End PBXProject section */
@@ -189,6 +263,7 @@
 				A10000030000000000000001 /* DiscordSyncService.swift in Sources */,
 				A10000050000000000000001 /* PrismIntents.swift in Sources */,
 				A10000400001000000000001 /* Onboarding.swift in Sources */,
+				A10000500000000000000001 /* IconShape.swift in Sources */,
 				A10000400000000000000001 /* YouTube.swift in Sources */,
 				A10000300000000000000001 /* StayOnline.swift in Sources */,
 				A10000200001000000000001 /* AppSearchSheet.swift in Sources */,
@@ -208,7 +283,25 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C20000020000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000010000000000000001 /* ShareViewController.swift in Sources */,
+				A20000020000000000000001 /* YouTube.swift in Sources */,
+				A20000030000000000000001 /* Models.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E20000040000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E20000010000000000000001 /* PrismShare */;
+			targetProxy = E20000030000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		F20000010000000000000001 /* Debug */ = {
@@ -297,6 +390,50 @@
 			};
 			name = Release;
 		};
+		F20000110000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PrismShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.prism.app.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F20000120000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PrismShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.prism.app.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -314,6 +451,15 @@
 			buildConfigurations = (
 				F20000030000000000000001 /* Debug */,
 				F20000040000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F20000100000000000000001 /* Build configuration list for PBXNativeTarget "PrismShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F20000110000000000000001 /* Debug */,
+				F20000120000000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

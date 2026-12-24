@@ -66,14 +66,14 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "play.rectangle.fill", title: "Share from YouTube",
-                              text: "Show the video, channel, thumbnail and time left. Set it up on the Automations tab.")
-                    SplashRow(icon: "clock.arrow.circlepath", title: "Stay online",
-                              text: "Keep your status beyond 20 minutes, with the timer carrying on.")
-                    SplashRow(icon: "hand.wave.fill", title: "Guided setup",
-                              text: "A new walkthrough to get Prism ready.")
-                    SplashRow(icon: "textformat.size", title: "Cleaner preview",
-                              text: "More room around the timer.")
+                    SplashRow(icon: "square.and.arrow.up", title: "Share straight to Prism",
+                              text: "Choose Prism in YouTube's share sheet. No shortcut needed.")
+                    SplashRow(icon: "play.rectangle.fill", title: "Videos stay put",
+                              text: "A bigger thumbnail, and opening YouTube keeps your video showing.")
+                    SplashRow(icon: "app.fill", title: "Rounded app icons",
+                              text: "Turn them on in Settings.")
+                    SplashRow(icon: "exclamationmark.icloud.fill", title: "Clearer sync problems",
+                              text: "Prism now says when a status didn't reach Discord.")
                 }
                 .padding(24)
             }

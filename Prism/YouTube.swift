@@ -12,7 +12,8 @@ enum YouTube {
         var seconds: Int?
 
         var watchURL: String { "https://www.youtube.com/watch?v=\(id)" }
-        var thumbnailURL: String { "https://i.ytimg.com/vi/\(id)/hqdefault.jpg" }
+        // 16:9 without the black bars hqdefault has, so a square crop stays clean.
+        var thumbnailURL: String { "https://i.ytimg.com/vi/\(id)/mqdefault.jpg" }
     }
 
     struct BadLink: LocalizedError {
@@ -122,12 +123,10 @@ enum YouTube {
         config.activityType = .watching
         config.details = video.title
         config.state = video.channel
-        config.largeImage = appIcon ?? video.thumbnailURL
+        config.largeImage = video.thumbnailURL
         config.largeImageText = "YouTube"
-        if appIcon != nil {
-            config.smallImage = video.thumbnailURL
-            config.smallImageText = video.title
-        }
+        config.smallImage = appIcon ?? ""
+        config.smallImageText = "YouTube"
         if let seconds = video.seconds, seconds - watched > 0 {
             config.timerMode = .countdown
             config.countdownSeconds = min(seconds - watched, PresenceConfig.maxCountdown)

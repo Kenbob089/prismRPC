@@ -9,3 +9,7 @@ class_name = "StayOnline"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["StayOnline"]
+
+# Used to round app icons. The free plan covers 5,000 different icons a month.
+[images]
+binding = "IMAGES"

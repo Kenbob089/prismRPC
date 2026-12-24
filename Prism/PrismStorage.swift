@@ -60,16 +60,66 @@ enum PrismStorage {
 
     /// What Discord should be showing right now, if anything.
     static var showing: PresenceConfig? {
-        guard sessionToken != nil else { return nil }
-        let recent = (defaults.object(forKey: lastSync) as? Date).map { Date().timeIntervalSince($0) < 20 * 60 } ?? false
-        let held = stayUntil.map { $0 > Date() } ?? false
-        return recent || held ? published : nil
+        sessionToken != nil && sessionIsLive ? published : nil
     }
 
     /// Counts statuses sent, so a late "clear" can tell it has been overtaken.
     static var generation: Int {
         get { defaults.integer(forKey: "prism.generation") }
         set { defaults.set(newValue, forKey: "prism.generation") }
+    }
+
+    /// A status that didn't reach Discord, and why.
+    static var pending: PresenceConfig? {
+        get { defaults.data(forKey: "prism.pending").flatMap { try? JSONDecoder().decode(PresenceConfig.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "prism.pending") }
+    }
+
+    static var syncIssue: String? {
+        get { defaults.string(forKey: "prism.syncIssue") }
+        set { defaults.set(newValue, forKey: "prism.syncIssue") }
+    }
+
+    /// Something worth mentioning about a status that did go through.
+    static var notice: String? {
+        get { defaults.string(forKey: "prism.notice") }
+        set { defaults.set(newValue, forKey: "prism.notice") }
+    }
+
+    static var roundIcons: Bool {
+        get { defaults.bool(forKey: "prism.roundIcons") }
+        set { defaults.set(newValue, forKey: "prism.roundIcons") }
+    }
+
+    /// False once the session has had time to lapse, unless the server is renewing it.
+    static var sessionIsLive: Bool {
+        let recent = (defaults.object(forKey: lastSync) as? Date).map { Date().timeIntervalSince($0) < 20 * 60 } ?? false
+        return recent || (stayUntil.map { $0 > Date() } ?? false)
+    }
+
+    // MARK: Shared video
+
+    static var videoSharedAt: Date? {
+        get { defaults.object(forKey: "prism.video.sharedAt") as? Date }
+        set { defaults.set(newValue, forKey: "prism.video.sharedAt") }
+    }
+
+    /// Keeps a shared video until it would have finished (an hour if its length is unknown).
+    static func rememberVideo(_ video: PresenceConfig, at now: Date = Date()) {
+        let length = video.timerMode == .countdown ? TimeInterval(video.countdownSeconds) : 3600
+        defaults.set(try? JSONEncoder().encode(video), forKey: "prism.video")
+        defaults.set((video.timerStartedAt ?? now).addingTimeInterval(length), forKey: "prism.video.until")
+    }
+
+    static func currentVideo(at now: Date = Date()) -> PresenceConfig? {
+        guard let until = defaults.object(forKey: "prism.video.until") as? Date, until > now,
+              let data = defaults.data(forKey: "prism.video") else { return nil }
+        return try? JSONDecoder().decode(PresenceConfig.self, from: data)
+    }
+
+    static func forgetVideo() {
+        defaults.removeObject(forKey: "prism.video")
+        defaults.removeObject(forKey: "prism.video.until")
     }
 
     /// The last few things sent to Discord, newest first. Shown in Settings.
@@ -92,6 +142,10 @@ enum PrismStorage {
         profile = nil
         published = nil
         stayUntil = nil
+        pending = nil
+        syncIssue = nil
+        notice = nil
+        forgetVideo()
     }
 
     static func loadConfig() -> PresenceConfig {

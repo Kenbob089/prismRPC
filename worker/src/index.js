@@ -1,6 +1,7 @@
 // Prism "Stay online": renews a user's Discord status so it outlasts 20 minutes.
 // Optional and per user. Each user gets one Durable Object with its own alarm.
 import { DurableObject } from "cloudflare:workers";
+import { CORNERS } from "./corners.js";
 
 const CLIENT_ID = "1585052465496195116";
 const RENEW_MS = 12 * 60 * 1000; // sessions last 20 minutes, leaving room to retry
@@ -108,12 +109,38 @@ async function authenticate(request, env) {
   return { token: match[1], userId: info.user.id, expires: Date.parse(info.expires) / 1000 };
 }
 
+// Discord can't round an image, so hand it an App Store icon with the corners cut.
+// Only Apple's image servers are accepted, so this can't be used as a proxy.
+async function roundedIcon(path, env) {
+  const match = /^\/icon\/(is\d(?:-ssl)?)\/(image\/[A-Za-z0-9._~%\/-]+)$/.exec(path);
+  if (!match) return json({ error: "not_found" }, 404);
+  if (!env.IMAGES) return json({ error: "unavailable" }, 503);
+  try {
+    const source = await fetch(`https://${match[1]}.mzstatic.com/${match[2]}`, {
+      cf: { cacheTtl: 86400, cacheEverything: true },
+    });
+    if (!source.ok) return json({ error: "no_icon" }, 502);
+    const corners = Uint8Array.from(atob(CORNERS), (c) => c.charCodeAt(0));
+    const image = await env.IMAGES.input(source.body)
+      .transform({ width: 512, height: 512 })
+      .draw(env.IMAGES.input(new Blob([corners]).stream()), { composite: "xor" })
+      .output({ format: "image/png" });
+    return new Response(image.image(), {
+      headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=604800" },
+    });
+  } catch (error) {
+    console.error(error.message); // includes running out of the free monthly allowance
+    return json({ error: "unavailable" }, 503);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
     try {
       if (route === "GET /") return json({ status: "ok", service: "prism-bridge", stayOnline: true });
+      if (request.method === "GET" && url.pathname.startsWith("/icon/")) return await roundedIcon(url.pathname, env);
       if (url.pathname !== "/stay") return json({ error: "not_found" }, 404);
 
       const auth = await authenticate(request, env);

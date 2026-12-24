@@ -10,6 +10,7 @@ enum DiscordError: LocalizedError {
     case notSignedIn
     case sessionExpired
     case rejected(Int, String)
+    case rateLimited(TimeInterval)
 
     var errorDescription: String? {
         switch self {
@@ -18,7 +19,11 @@ enum DiscordError: LocalizedError {
         case .sessionExpired:
             return "Your Discord sign-in expired. Open Prism and reconnect."
         case .rejected(let code, let message):
-            return "Discord said no (HTTP \(code)): \(message)"
+            return "Discord didn't accept that (HTTP \(code): \(message))."
+        case .rateLimited(let wait):
+            let seconds = max(1, Int(wait.rounded(.up)))
+            let when = seconds < 90 ? "\(seconds) seconds" : "\((seconds + 59) / 60) minutes"
+            return "Discord is busy right now. Try again in about \(when)."
         }
     }
 }
@@ -80,7 +85,9 @@ struct DiscordActivity: Encodable, Equatable {
         safe.normalize()
 
         func text(_ value: String) -> String? {
-            let trimmed = String(value.trimmed.prefix(128))
+            // Discord counts UTF-16 units, so emoji use two.
+            var trimmed = value.trimmed
+            while trimmed.utf16.count > 128 { trimmed.removeLast() }
             return trimmed.count >= 2 ? trimmed : nil
         }
         func image(_ value: String) -> String? {
@@ -134,6 +141,7 @@ actor DiscordAPI {
 
     private let base: String
     private var refreshing: Task<DiscordTokens, Error>?
+    private var delivered = 0
 
     init(base: String = "https://discord.com/api/v10") {
         self.base = base
@@ -170,14 +178,30 @@ actor DiscordAPI {
     // MARK: Presence
 
     /// Shows the config on the user's profile, or removes it when idle.
-    func publish(_ config: PresenceConfig) async throws {
+    /// A renewal re-sends what is there, so it never counts as a newer status.
+    func publish(_ config: PresenceConfig, renewal: Bool = false) async throws {
         if config.isIdle {
             try await clear()
             return
         }
-        PrismStorage.generation += 1
+        if !renewal { PrismStorage.generation += 1 }
+        let generation = PrismStorage.generation
         var config = config
         if config.timerMode != .off && config.timerStartedAt == nil { config.restartTimer() }
+        do {
+            try await deliver(config, generation: generation)
+        } catch {
+            // Remember what didn't go through, so the app can say so and try again.
+            if generation == PrismStorage.generation {
+                PrismStorage.pending = config
+                PrismStorage.syncIssue = error.localizedDescription
+                PrismStorage.log("Not synced: \(config.title). \(error.localizedDescription)")
+            }
+            throw error
+        }
+    }
+
+    private func deliver(_ config: PresenceConfig, generation: Int) async throws {
         let minutes = PrismStorage.stayMinutes
         var token = try await accessToken()
         // The server can only renew for as long as the token it holds is valid.
@@ -185,8 +209,19 @@ actor DiscordAPI {
         if minutes > 0, let expiry = PrismStorage.tokens?.expiresAt, expiry.timeIntervalSinceNow < wanted {
             token = try await accessToken(forceRefresh: true)
         }
-        let activity = DiscordActivity(config, applicationID: Self.clientID, assetIDs: await assetIDs(for: config))
-        var session = PrismStorage.sessionToken
+        var sending = config
+        if PrismStorage.roundIcons {
+            sending.largeImage = await IconShape.rounded(config.largeImage)
+        }
+        var activity = DiscordActivity(sending, applicationID: Self.clientID, assetIDs: await assetIDs(for: sending))
+
+        // Something newer was sent while we were getting ready.
+        guard generation == PrismStorage.generation else { return }
+
+        let previous = PrismStorage.sessionToken
+        // A session this old has lapsed. Posting to it can succeed and show nothing.
+        var session = PrismStorage.sessionIsLive ? previous : nil
+        var note: String?
 
         var (data, status) = try await postSession(activity, session: session, token: token)
         if status == 401 {
@@ -195,35 +230,74 @@ actor DiscordAPI {
         }
         if (status == 400 || status == 404), session != nil {
             // The old session has probably expired. Start a new one.
-            session = nil
-            PrismStorage.sessionToken = nil
-            (data, status) = try await postSession(activity, session: nil, token: token)
+            let fresh = try await postSession(activity, session: nil, token: token)
+            // If a new one is refused too, the status is the problem, not the session.
+            if !(status == 400 && fresh.1 == 400) {
+                session = nil
+                (data, status) = fresh
+            }
+        }
+        // If Discord refuses part of the status, send the rest rather than nothing.
+        if status == 400, activity.buttons != nil {
+            PrismStorage.log("Discord refused: \(Self.body(data))")
+            activity.buttons = nil
+            activity.metadata = nil
+            note = "Discord didn't accept the button, so the status was sent without it."
+            (data, status) = try await postSession(activity, session: session, token: token)
+        }
+        if status == 400, activity.assets != nil {
+            PrismStorage.log("Discord refused: \(Self.body(data))")
+            activity.assets = nil
+            note = "Discord didn't accept the images, so the status was sent without them."
+            (data, status) = try await postSession(activity, session: session, token: token)
         }
         guard (200...299).contains(status) else {
-            PrismStorage.log("Failed to send \(config.title) (HTTP \(status))")
+            PrismStorage.log("HTTP \(status): \(Self.body(data))")
             throw failure(status, data)
         }
 
         struct Reply: Decodable { let token: String }
-        PrismStorage.sessionToken = (try? JSONDecoder().decode(Reply.self, from: data))?.token ?? session
+        let current = (try? JSONDecoder().decode(Reply.self, from: data))?.token ?? session
+        // A newer status finished while this one was still on its way.
+        guard generation >= delivered else { return }
+        delivered = generation
+        PrismStorage.sessionToken = current
         PrismStorage.published = config
+        PrismStorage.pending = nil
+        PrismStorage.syncIssue = nil
+        PrismStorage.notice = note
         PrismStorage.markSynced()
         PrismStorage.log("Sent \(config.title)")
 
-        if minutes > 0, let current = PrismStorage.sessionToken {
-            try await StayOnline.start(activity, session: current, token: token, minutes: minutes)
-        } else if PrismStorage.stayUntil != nil {
-            try await StayOnline.stop(token: token, keepStatus: true)
+        // Don't leave an abandoned session showing beside the new one.
+        if let previous, previous != current {
+            await deleteQuietly(previous, token: token)
+        }
+
+        // The status is already on Discord, so a server problem is only a note.
+        do {
+            if minutes > 0, let current {
+                try await StayOnline.start(activity, session: current, token: token, minutes: minutes)
+            } else if PrismStorage.stayUntil != nil {
+                try await StayOnline.stop(token: token, keepStatus: true)
+            }
+        } catch {
+            PrismStorage.notice = "Sent to Discord. " + error.localizedDescription
+            PrismStorage.log(error.localizedDescription)
         }
     }
 
-    /// Re-sends what is already showing, without touching its timer.
+    /// Re-sends what should be showing: a status that failed, or else the current one.
     func renew() async throws {
-        guard var shown = PrismStorage.published else { return }
+        guard var shown = PrismStorage.pending ?? PrismStorage.published else { return }
         // Discord hides a countdown that has ended, so don't send it again.
-        if shown.isCountdownExpired() { return }
+        if shown.isCountdownExpired() {
+            PrismStorage.pending = nil
+            PrismStorage.syncIssue = nil
+            return
+        }
         if shown.timerStartedAt == nil { shown.ensureTimerRunning() }
-        try await publish(shown)
+        try await publish(shown, renewal: true)
     }
 
     /// Applies a change to the Stay online setting.
@@ -238,6 +312,23 @@ actor DiscordAPI {
 
     func clear() async throws {
         let generation = PrismStorage.generation
+        do {
+            try await remove(generation: generation)
+        } catch {
+            if generation == PrismStorage.generation {
+                PrismStorage.pending = .idle
+                PrismStorage.syncIssue = error.localizedDescription
+            }
+            throw error
+        }
+        if generation == PrismStorage.generation {
+            PrismStorage.pending = nil
+            PrismStorage.syncIssue = nil
+            PrismStorage.notice = nil
+        }
+    }
+
+    private func remove(generation: Int) async throws {
         // Stop renewals first, or the server would bring the status back.
         // If the server can't be reached, still clear Discord, then report it.
         var serverError: Error?
@@ -266,6 +357,11 @@ actor DiscordAPI {
         PrismStorage.sessionToken = nil
         PrismStorage.markSynced()
         if let serverError { throw serverError }
+    }
+
+    private func deleteQuietly(_ session: String, token: String) async {
+        guard let body = try? JSONSerialization.data(withJSONObject: ["token": session]) else { return }
+        _ = try? await send("users/@me/headless-sessions/delete", method: "POST", token: token, body: body)
     }
 
     private func postSession(_ activity: DiscordActivity, session: String?, token: String) async throws -> (Data, Int) {
@@ -352,20 +448,59 @@ actor DiscordAPI {
             request.httpBody = body
             request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
-        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        for attempt in 0... {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let http = response as? HTTPURLResponse
+            guard http?.statusCode == 429 else { return (data, http?.statusCode ?? 0) }
+            let wait = Self.retryAfter(data, header: http?.value(forHTTPHeaderField: "Retry-After"))
+            // A short wait is worth sitting through; a long one is reported.
+            guard attempt == 0, wait <= 5 else { throw DiscordError.rateLimited(wait) }
+            try await Task.sleep(nanoseconds: UInt64(max(wait, 0.5) * 1_000_000_000))
+        }
+        throw DiscordError.rateLimited(5)
+    }
+
+    static func retryAfter(_ data: Data, header: String?) -> TimeInterval {
+        struct Limit: Decodable { let retry_after: Double }
+        let wait = (try? JSONDecoder().decode(Limit.self, from: data))?.retry_after
+            ?? header.flatMap { Double($0) } ?? 5
+        return min(max(wait, 0), 86_400)
+    }
+
+    private static func body(_ data: Data) -> String {
+        String(decoding: data.prefix(300), as: UTF8.self)
     }
 
     private func failure(_ status: Int, _ data: Data) -> DiscordError {
-        let text = String(decoding: data.prefix(300), as: UTF8.self)
-        return .rejected(status, text.isEmpty ? "no details" : text)
+        struct Reply: Decodable {
+            let message: String?
+            let error_description: String?
+        }
+        let reply = try? JSONDecoder().decode(Reply.self, from: data)
+        return .rejected(status, reply?.message ?? reply?.error_description ?? "no details")
     }
 
     /// Saves a config as the current presence, then publishes it. Used by Shortcuts.
     static func commit(_ config: PresenceConfig) async throws {
         PrismStorage.saveConfig(config)
         NotificationCenter.default.post(name: .prismStoreChanged, object: nil)
+        defer { NotificationCenter.default.post(name: .prismStoreChanged, object: nil) }
         try await shared.publish(config)
-        NotificationCenter.default.post(name: .prismStoreChanged, object: nil)
+    }
+
+    /// Puts a shared YouTube link on the profile. `minutesWatched` overrides the link's time.
+    @discardableResult
+    static func shareYouTube(_ link: String, minutesWatched: Int? = nil) async throws -> YouTube.Video {
+        guard let found = YouTube.link(in: link) else { throw YouTube.BadLink() }
+        // Say a newer status is coming, so a "closed" automation leaves it alone.
+        PrismStorage.generation += 1
+        PrismStorage.videoSharedAt = Date()
+        let video = try await YouTube.video(id: found.id)
+        let watched = minutesWatched.map { min(max($0, 0), 1440) * 60 } ?? found.start
+        let icon = await AppCatalog.lookup("YouTube")?.iconURL
+        let config = YouTube.config(for: video, watched: watched, appIcon: icon)
+        PrismStorage.rememberVideo(config)
+        try await commit(config)
+        return video
     }
 }

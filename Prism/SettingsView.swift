@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.cornerRadius) var cornerRadius = AppearanceKey.defaultRadius
     @AppStorage(AppearanceKey.compact) var compact = false
     @AppStorage(AppearanceKey.developer) var showDeveloper = false
+    @AppStorage("prism.roundIcons") var roundIcons = false
 
     private let swatches = ["mono", "#5865F2", "#0A84FF", "#00B8A9", "#34C759", "#FF9F0A", "#FF375F", "#BF5AF2"]
 
@@ -70,6 +71,12 @@ struct SettingsView: View {
             }
             ColorPicker("Custom accent", selection: accent, supportsOpacity: false)
 
+            Toggle("Rounded app icons on Discord", isOn: $roundIcons)
+                .prismToggle()
+                .onChange(of: roundIcons) { _, _ in Task { await syncService.refreshAppearance() } }
+            Text("Gives app icons iOS corners. The Prism server reshapes the icon, so it sees which app it is. If it can't, the normal icon is sent.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             Toggle("Liquid Glass", isOn: $liquidGlass).prismToggle()
             Toggle("Compact layout", isOn: $compact).prismToggle()
             VStack(alignment: .leading) {

@@ -5,6 +5,7 @@ struct PresencePreviewCard: View {
     let config: PresenceConfig
     @Environment(DiscordSyncService.self) var syncService
     @State var previewStart = Date()
+    @AppStorage("prism.roundIcons") var roundIcons = false
 
     private static let surface = Color(hex: "#111214")
     private static let card = Color(hex: "#232428")
@@ -51,9 +52,9 @@ struct PresencePreviewCard: View {
                 Text(syncService.connectedUsername ?? "Your name")
                     .font(.headline)
                     .foregroundStyle(.white)
-                Text("Preview")
+                Text(syncService.syncIssue == nil ? "Preview" : "Preview · Not synced")
                     .font(.caption)
-                    .foregroundStyle(Self.muted)
+                    .foregroundStyle(syncService.syncIssue == nil ? Self.muted : Color.orange)
             }
         }
     }
@@ -192,7 +193,9 @@ struct PresencePreviewCard: View {
     }
 
     private var artwork: some View {
-        PresenceArtwork(raw: config.largeImage, side: 72, radius: 8, fallback: "gamecontroller.fill")
+        PresenceArtwork(raw: config.largeImage, side: 72,
+                        radius: roundIcons && IconShape.isAppIcon(config.largeImage) ? 16 : 8,
+                        fallback: "gamecontroller.fill")
             .overlay(alignment: .bottomTrailing) {
                 if !config.smallImage.trimmed.isEmpty {
                     PresenceArtwork(raw: config.smallImage, side: 26, radius: 13, fallback: "circle.fill")

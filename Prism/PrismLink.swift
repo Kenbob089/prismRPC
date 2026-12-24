@@ -9,6 +9,7 @@ enum PrismLink {
         case update([String: String])
         case preset(String)
         case clear
+        case youtube(String)
     }
 
     static func parse(_ url: URL) -> Action? {
@@ -18,6 +19,7 @@ enum PrismLink {
         case "update": return .update(params)
         case "preset": return params["name"].map { Action.preset($0) }
         case "clear": return .clear
+        case "youtube": return params["url"].map { Action.youtube($0) }
         case "oauthcallback": return .oauthCallback
         default: return nil
         }

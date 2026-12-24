@@ -94,6 +94,10 @@ struct LoadPresetIntent: AppIntent {
         }
         var config = saved.config
         config.restartTimer()
+        // Opening YouTube shouldn't replace the video you shared.
+        if config.title.lowercased() == "youtube", let video = PrismStorage.currentVideo() {
+            config = video
+        }
         try await DiscordAPI.commit(config)
         return .result(dialog: "Loaded \(saved.name).")
     }
@@ -108,6 +112,11 @@ struct SetAppStatusIntent: AppIntent {
     var app: String
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        // Opening YouTube shouldn't replace the video you shared.
+        if app.trimmed.lowercased() == "youtube", let video = PrismStorage.currentVideo() {
+            try await DiscordAPI.commit(video)
+            return .result(dialog: "Still showing your video.")
+        }
         var config: PresenceConfig
         if let preset = PrismStorage.preset(named: app) {
             config = preset.config
@@ -146,11 +155,7 @@ struct YouTubeStatusIntent: AppIntent {
     var minutesWatched: Int?
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let found = YouTube.link(in: link) else { throw YouTube.BadLink() }
-        let video = try await YouTube.video(id: found.id)
-        let watched = minutesWatched.map { min(max($0, 0), 1440) * 60 } ?? found.start
-        let icon = await AppCatalog.lookup("YouTube")?.iconURL
-        try await DiscordAPI.commit(YouTube.config(for: video, watched: watched, appIcon: icon))
+        let video = try await DiscordAPI.shareYouTube(link, minutesWatched: minutesWatched)
         return .result(dialog: "Watching \(video.title).")
     }
 }
@@ -246,6 +251,10 @@ struct UpdatePresenceIntent: AppIntent {
         }
         config.normalize()
         config.continueTimer(from: PrismStorage.showing)
+        if appTitle.trimmed.lowercased() == "youtube", details.trimmed.isEmpty, state.trimmed.isEmpty,
+           let video = PrismStorage.currentVideo() {
+            config = video
+        }
         try await DiscordAPI.commit(config)
         return .result(dialog: "Presence set to \(appTitle).")
     }
@@ -267,6 +276,12 @@ struct ClearPresenceIntent: AppIntent {
         guard generation == PrismStorage.generation else {
             PrismStorage.log("Skipped a clear: a newer status was sent")
             return .result(dialog: "Kept the newer status.")
+        }
+        // Sharing a video leaves YouTube, which fires "closed" for it.
+        if app?.trimmed.lowercased() == "youtube", let shared = PrismStorage.videoSharedAt,
+           Date().timeIntervalSince(shared) < 30 {
+            PrismStorage.log("Skipped a clear: a video was just shared")
+            return .result(dialog: "Kept the video.")
         }
         if let app, !app.trimmed.isEmpty, let showing = PrismStorage.published,
            showing.title.lowercased() != app.trimmed.lowercased() {

@@ -27,6 +27,10 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     private(set) var lastSyncDate: Date?
     private(set) var stayMinutes = PrismStorage.stayMinutes
     private(set) var stayUntil: Date?
+    private(set) var syncIssue: String?
+    private(set) var notice: String?
+
+    private var retry: Task<Void, Never>?
 
     private var authSession: ASWebAuthenticationSession?
     private var pendingCodeVerifier: String?
@@ -58,6 +62,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         isConnected = PrismStorage.tokens != nil
         stayMinutes = PrismStorage.stayMinutes
         stayUntil = PrismStorage.stayUntil.flatMap { $0 > Date() ? $0 : nil }
+        syncIssue = PrismStorage.syncIssue
+        notice = PrismStorage.notice
         if isConnected {
             statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
         } else {
@@ -69,6 +75,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
     func sync() async {
         lastError = nil
+        retry?.cancel()
         isBusy = true
         defer { isBusy = false }
 
@@ -81,20 +88,67 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
             refreshAccount()
             statusMessage = updated.isIdle ? "Presence cleared" : "Sent to Discord"
         } catch {
-            refreshAccount()
-            lastError = error.localizedDescription
+            report(error)
         }
     }
 
-    /// Renews a presence that is still showing, so it doesn't lapse while Prism is open.
-    func keepAlive() async {
-        guard isConnected, !isBusy, PrismStorage.showing != nil else { return }
+    /// Shows a failure once, and tries again by itself after a rate limit.
+    private func report(_ error: Error) {
+        refreshAccount()
+        // The "Not synced" notice already carries the message.
+        if syncIssue != error.localizedDescription { lastError = error.localizedDescription }
+        guard case DiscordError.rateLimited(let wait) = error, wait <= 300 else { return }
+        retry?.cancel()
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait + 1))
+            guard !Task.isCancelled, PrismStorage.pending != nil else { return }
+            await self?.resend()
+        }
+    }
+
+    private func resend() async {
         do {
             try await DiscordAPI.shared.renew()
+            refreshAccount()
         } catch {
-            lastError = error.localizedDescription
+            report(error)
         }
-        refreshAccount()
+    }
+
+    /// Renews a presence that is still showing, and retries one that didn't go through.
+    func keepAlive() async {
+        guard isConnected, !isBusy else { return }
+        // Don't re-send what was only just sent: that is how rate limits happen.
+        let stale = lastSyncDate.map { Date().timeIntervalSince($0) > 5 * 60 } ?? true
+        guard PrismStorage.pending != nil || (PrismStorage.showing != nil && stale) else { return }
+        await resend()
+    }
+
+    /// Re-sends the current status after a setting that changes how it looks.
+    func refreshAppearance() async {
+        guard isConnected, PrismStorage.showing != nil else { return }
+        await resend()
+    }
+
+    /// A link from the share sheet or the URL scheme.
+    func shareYouTube(_ link: String) async {
+        lastError = nil
+        retry?.cancel()
+        guard isConnected else {
+            lastError = DiscordError.notSignedIn.localizedDescription
+            return
+        }
+        isBusy = true
+        statusMessage = "Getting the video..."
+        defer { isBusy = false }
+        do {
+            let video = try await DiscordAPI.shareYouTube(link)
+            reload()
+            statusMessage = "Watching \(video.title)"
+        } catch {
+            reload()
+            report(error)
+        }
     }
 
     func setStayOnline(minutes: Int) async {
@@ -116,6 +170,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     }
 
     func clearPresence() {
+        PrismStorage.forgetVideo()
         config = .idle
         Task { await sync() }
     }
@@ -211,6 +266,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
             }
         case .clear:
             clearPresence()
+        case .youtube(let link):
+            Task { await shareYouTube(link) }
         case .oauthCallback:
             handleCallbackURL(url)
         case nil:
@@ -330,6 +387,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         pendingCodeVerifier = nil
         pendingState = nil
         lastError = nil
+        retry?.cancel()
         Task {
             try? await DiscordAPI.shared.clear()
             PrismStorage.signOut()

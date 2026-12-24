@@ -67,6 +67,17 @@ struct PresenceView: View {
                         .disabled(syncService.isBusy)
                 }
             }
+            if let issue = syncService.syncIssue {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Not synced", systemImage: "exclamationmark.icloud.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    Text(issue).font(.footnote).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let notice = syncService.notice {
+                Text(notice).font(.footnote).foregroundStyle(.secondary)
+            }
             if let error = syncService.lastError {
                 Text(error)
                     .font(.footnote)

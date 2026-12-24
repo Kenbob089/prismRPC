@@ -16,7 +16,9 @@ enum StayOnline {
     struct Failure: LocalizedError {
         let status: Int
         var errorDescription: String? {
-            "Stay online didn't work (server HTTP \(status))."
+            status == 429
+                ? "The Stay online server is busy, so it will try again the next time Prism sends."
+                : "Stay online didn't work (server HTTP \(status))."
         }
     }
 
