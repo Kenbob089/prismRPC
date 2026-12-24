@@ -20,8 +20,8 @@ private struct Recipe: Identifiable {
         Recipe(id: "close", title: "2. Clear it when you leave", summary: "Optional.", steps: [
             "Make another App automation with the same apps.",
             "Tick Is Closed only and select Run Immediately.",
-            "Add Clear Discord Presence.",
-            "If switching between two listed apps clears your status, turn this one off."
+            "Add Clear Discord Presence, then set Only If Showing to Shortcut Input.",
+            "Leaving the app to check Discord also counts as closing it. Skip this automation if you want the status to stay."
         ]),
         Recipe(id: "alive", title: "3. Keep it past 20 minutes", summary: "Optional.", steps: [
             "In an automation for another event, such as Charger or Wi-Fi, add Keep Prism Presence Alive.",

@@ -29,11 +29,10 @@ const endSession = (env, token, session) =>
 
 export class StayOnline extends DurableObject {
   async start(next) {
-    const old = await this.ctx.storage.get("record");
     await this.ctx.storage.put("record", { ...next, rev: crypto.randomUUID() });
     await this.ctx.storage.setAlarm(Math.min(Date.now() + RENEW_MS, next.until * 1000));
-    // If we had to open a replacement session earlier, don't leave it behind.
-    if (old && old.session !== next.session) await endSession(this.env, next.token, old.session);
+    // Never delete an earlier session here: it could be the status that was just
+    // set under a new token. Anything left over lapses within 20 minutes.
   }
 
   async stop(token, keepStatus) {
@@ -77,7 +76,8 @@ export class StayOnline extends DurableObject {
     // The user may have changed or stopped the status while we were waiting.
     const current = await this.ctx.storage.get("record");
     if (!current || current.rev !== record.rev) {
-      if (reply && reply.token !== current?.session) await endSession(this.env, record.token, reply.token);
+      // Only remove what we posted if the user has since cleared their status.
+      if (reply && !current) await endSession(this.env, record.token, reply.token);
       if (current) await this.ctx.storage.setAlarm(Date.now()); // re-send the newer status
       return;
     }

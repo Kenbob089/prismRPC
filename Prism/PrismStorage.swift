@@ -66,6 +66,22 @@ enum PrismStorage {
         return recent || held ? published : nil
     }
 
+    /// Counts statuses sent, so a late "clear" can tell it has been overtaken.
+    static var generation: Int {
+        get { defaults.integer(forKey: "prism.generation") }
+        set { defaults.set(newValue, forKey: "prism.generation") }
+    }
+
+    /// The last few things sent to Discord, newest first. Shown in Settings.
+    static var activityLog: [String] {
+        defaults.stringArray(forKey: "prism.log") ?? []
+    }
+
+    static func log(_ event: String) {
+        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+        defaults.set(Array((["\(time)  \(event)"] + activityLog).prefix(30)), forKey: "prism.log")
+    }
+
     static func markSynced() {
         defaults.set(Date(), forKey: lastSync)
     }

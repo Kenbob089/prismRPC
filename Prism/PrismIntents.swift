@@ -256,7 +256,24 @@ struct ClearPresenceIntent: AppIntent {
     static var description = IntentDescription("Resets your Prism presence back to idle.")
     static var openAppWhenRun: Bool = false
 
+    @Parameter(title: "Only If Showing")
+    var app: String?
+
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        // Switching apps can run "closed" just before or after "opened". Wait, and
+        // give way to any newer status.
+        let generation = PrismStorage.generation
+        try await Task.sleep(for: .seconds(4))
+        guard generation == PrismStorage.generation else {
+            PrismStorage.log("Skipped a clear: a newer status was sent")
+            return .result(dialog: "Kept the newer status.")
+        }
+        if let app, !app.trimmed.isEmpty, let showing = PrismStorage.published,
+           showing.title.lowercased() != app.trimmed.lowercased() {
+            PrismStorage.log("Skipped clearing \(app): showing \(showing.title)")
+            return .result(dialog: "Kept \(showing.title).")
+        }
+        PrismStorage.log("Clear shortcut ran")
         try await DiscordAPI.commit(.idle)
         return .result(dialog: "Cleared Prism presence.")
     }

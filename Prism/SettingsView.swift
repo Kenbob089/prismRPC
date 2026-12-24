@@ -91,6 +91,17 @@ struct SettingsView: View {
         GlassCard("Advanced", icon: "wrench.and.screwdriver.fill") {
             Button("Show welcome setup") { UserDefaults.standard.set(Splash.welcome.rawValue, forKey: Splash.requestKey) }
             Button("Show what's new") { UserDefaults.standard.set(Splash.whatsNew.rawValue, forKey: Splash.requestKey) }
+            NavigationLink("Recent activity") {
+                List {
+                    if PrismStorage.activityLog.isEmpty {
+                        Text("Nothing sent yet.")
+                    }
+                    ForEach(Array(PrismStorage.activityLog.enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.footnote.monospacedDigit())
+                    }
+                }
+                .navigationTitle("Recent activity")
+            }
             Toggle("Show developer details", isOn: $showDeveloper).prismToggle()
             if showDeveloper {
                 detail("Client ID", DiscordAPI.clientID)

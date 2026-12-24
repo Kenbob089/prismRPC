@@ -175,6 +175,7 @@ actor DiscordAPI {
             try await clear()
             return
         }
+        PrismStorage.generation += 1
         var config = config
         if config.timerMode != .off && config.timerStartedAt == nil { config.restartTimer() }
         let minutes = PrismStorage.stayMinutes
@@ -198,12 +199,16 @@ actor DiscordAPI {
             PrismStorage.sessionToken = nil
             (data, status) = try await postSession(activity, session: nil, token: token)
         }
-        guard (200...299).contains(status) else { throw failure(status, data) }
+        guard (200...299).contains(status) else {
+            PrismStorage.log("Failed to send \(config.title) (HTTP \(status))")
+            throw failure(status, data)
+        }
 
         struct Reply: Decodable { let token: String }
         PrismStorage.sessionToken = (try? JSONDecoder().decode(Reply.self, from: data))?.token ?? session
         PrismStorage.published = config
         PrismStorage.markSynced()
+        PrismStorage.log("Sent \(config.title)")
 
         if minutes > 0, let current = PrismStorage.sessionToken {
             try await StayOnline.start(activity, session: current, token: token, minutes: minutes)
@@ -215,6 +220,8 @@ actor DiscordAPI {
     /// Re-sends what is already showing, without touching its timer.
     func renew() async throws {
         guard var shown = PrismStorage.published else { return }
+        // Discord hides a countdown that has ended, so don't send it again.
+        if shown.isCountdownExpired() { return }
         if shown.timerStartedAt == nil { shown.ensureTimerRunning() }
         try await publish(shown)
     }
@@ -230,6 +237,7 @@ actor DiscordAPI {
     }
 
     func clear() async throws {
+        let generation = PrismStorage.generation
         // Stop renewals first, or the server would bring the status back.
         // If the server can't be reached, still clear Discord, then report it.
         var serverError: Error?
@@ -240,6 +248,8 @@ actor DiscordAPI {
                 serverError = error
             }
         }
+        // A newer status may have been sent while we waited on the server.
+        guard generation == PrismStorage.generation else { return }
         PrismStorage.published = nil
         guard let session = PrismStorage.sessionToken else {
             if let serverError { throw serverError }
@@ -251,6 +261,8 @@ actor DiscordAPI {
                                             token: token, body: body)
         // 400 and 404 mean it is already gone.
         guard (200...299).contains(status) || status == 400 || status == 404 else { throw failure(status, data) }
+        PrismStorage.log("Cleared")
+        guard generation == PrismStorage.generation else { return }
         PrismStorage.sessionToken = nil
         PrismStorage.markSynced()
         if let serverError { throw serverError }
