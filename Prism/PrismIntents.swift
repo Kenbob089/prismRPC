@@ -99,6 +99,29 @@ private func reporting(_ name: String, _ work: () async throws -> String) async 
     }
 }
 
+enum StatusChoice: String, AppEnum {
+    case online, idle, dnd, invisible
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Status"
+    static var caseDisplayRepresentations: [StatusChoice: DisplayRepresentation] = [
+        .online: "Online", .idle: "Idle", .dnd: "Do Not Disturb", .invisible: "Invisible"
+    ]
+}
+
+struct SetPreviewStatusIntent: AppIntent {
+    static var title: LocalizedStringResource = "Set Prism Preview Status"
+    static var description = IntentDescription("Changes the status dot Prism shows. It doesn't change your status on Discord.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Status")
+    var status: StatusChoice
+
+    func perform() async throws -> some IntentResult {
+        PrismStorage.presenceStatus = status.rawValue
+        return .result()
+    }
+}
+
 struct LoadPresetIntent: AppIntent {
     static var title: LocalizedStringResource = "Load Prism Preset"
     static var description = IntentDescription("Activates a saved preset and shows it on your Discord profile.")

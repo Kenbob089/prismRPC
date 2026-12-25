@@ -4,6 +4,10 @@ import SwiftUI
 struct PrismApp: App {
     @State private var syncService = DiscordSyncService()
 
+    init() {
+        PrismStorage.migrateIconStyle()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

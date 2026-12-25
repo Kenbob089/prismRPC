@@ -6,11 +6,13 @@ struct PresencePreviewCard: View {
     @Environment(DiscordSyncService.self) var syncService
     @State var previewStart = Date()
     @AppStorage("prism.roundIcons") var roundIcons = false
-    @AppStorage("prism.darkIcons") var darkIcons = false
-    @AppStorage("prism.iconStyle") var iconStyle = "adaptive"
+    @AppStorage("prism.iconStyle") var iconStyle = "light"
+    @AppStorage("prism.presenceStatus") var presence = "online"
+    // Read so that the preview redraws after the device changes appearance.
+    @Environment(\.scenePhase) var scenePhase
 
     private var showsDarkIcon: Bool {
-        guard darkIcons, config.platform == "ios", IconShape.isAppIcon(config.largeImage) else { return false }
+        guard scenePhase != .background, config.platform == "ios", IconShape.isAppIcon(config.largeImage) else { return false }
         return iconStyle == "dark"
             || (iconStyle == "adaptive" && UIScreen.main.traitCollection.userInterfaceStyle == .dark)
     }
@@ -50,11 +52,16 @@ struct PresencePreviewCard: View {
                 .frame(width: 44, height: 44)
                 .background(Self.control)
                 .clipShape(Circle())
+                .id(syncService.avatarURL)
                 .overlay(alignment: .bottomTrailing) {
-                    Circle()
-                        .fill(Self.live)
-                        .frame(width: 12, height: 12)
-                        .overlay(Circle().strokeBorder(Self.surface, lineWidth: 2.5))
+                    Menu {
+                        Picker("Status shown here", selection: $presence) {
+                            ForEach(PresenceStatus.allCases) { Text($0.label).tag($0.rawValue) }
+                        }
+                    } label: {
+                        StatusDot(status: PresenceStatus(rawValue: presence) ?? .online, ring: Self.surface)
+                    }
+                    .accessibilityLabel("Status shown in the preview")
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(syncService.connectedUsername ?? "Your name")
@@ -199,7 +206,7 @@ struct PresencePreviewCard: View {
         let passed = max(0, Int(now.timeIntervalSince(start)))
         let total = max(1, config.countdownSeconds)
 
-        if config.timerMode == .countdown && config.activityType == .listening {
+        if config.timerMode == .countdown && (config.activityType == .listening || config.activityType == .watching) {
             HStack(spacing: 6) {
                 Text(Self.clock(min(passed, total)))
                 ProgressView(value: Double(min(passed, total)), total: Double(total))

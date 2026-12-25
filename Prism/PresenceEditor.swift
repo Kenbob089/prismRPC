@@ -55,12 +55,8 @@ struct PresenceEditor: View {
                 }
             }
             TextField("App or title", text: $config.title).prismField()
-            Picker("Activity type", selection: $config.activityType) {
-                ForEach(PrismActivityType.allCases) { type in
-                    Text(type.rawValue).tag(type)
-                }
-            }
-            .pickerStyle(.segmented)
+            GlassSegmented(options: PrismActivityType.allCases.map { ($0, $0.rawValue) },
+                           selection: $config.activityType)
             if config.activityType == .streaming {
                 TextField("Twitch or YouTube link", text: $config.streamURL)
                     .keyboardType(.URL)
@@ -109,12 +105,7 @@ struct PresenceEditor: View {
 
     private var timerCard: some View {
         GlassCard("Timer", icon: "timer") {
-            Picker("Timer mode", selection: timerMode) {
-                ForEach(TimerMode.allCases) { mode in
-                    Text(mode.label).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
+            GlassSegmented(options: TimerMode.allCases.map { ($0, $0.label) }, selection: timerMode)
 
             if config.timerMode == .countdown {
                 HStack {

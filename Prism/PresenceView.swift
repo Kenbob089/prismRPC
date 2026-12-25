@@ -6,7 +6,7 @@ struct PresenceView: View {
     @AppStorage(AppearanceKey.compact) var compact = false
     @State var newPreset: PresencePreset?
     @AppStorage("prism.roundIcons") var roundIcons = false
-    @AppStorage("prism.darkIcons") var darkIcons = false
+    @AppStorage("prism.iconStyle") var iconStyle = "light"
 
     var body: some View {
         @Bindable var service = syncService
@@ -46,15 +46,15 @@ struct PresenceView: View {
 
     private var iconCard: some View {
         let isIOS = syncService.config.platform == "ios"
-        return GlassCard("iOS app icons", icon: "app.fill") {
+        return GlassCard("iOS app icons", icon: GlassCardIcon.appTemplate) {
             Toggle("Rounded app icons", isOn: iconToggle($roundIcons, isIOS))
                 .prismToggle()
                 .disabled(!isIOS)
-            Toggle("Dark app icons", isOn: iconToggle($darkIcons, isIOS))
-                .prismToggle()
+            IconStylePicker()
                 .disabled(!isIOS)
+                .opacity(isIOS ? 1 : 0.5)
             Text(isIOS
-                 ? "Changes the large image on Discord. Choose the dark style in Settings."
+                 ? "Changes the large image on Discord. Adaptive follows your device's light or dark mode."
                  : "Available when the status shows as played on iOS.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

@@ -66,16 +66,16 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "bolt.horizontal.fill", title: "Stay online, fixed",
-                              text: "It no longer takes your status down at the first renewal.")
-                    SplashRow(icon: "person.2.fill", title: "Party size",
-                              text: "No more Discord errors when you set one.")
-                    SplashRow(icon: "dot.radiowaves.left.and.right", title: "Streaming",
-                              text: "Paste a Twitch or YouTube link and Prism fills in the rest.")
-                    SplashRow(icon: "rectangle.inset.filled", title: "Closer preview",
-                              text: "Console names, logos and Discord's layout.")
-                    SplashRow(icon: "photo.on.rectangle", title: "Uploads and icons",
-                              text: "Up to 5 MB, and dark icons are more reliable.")
+                    SplashRow(icon: "moon.fill", title: "Icon styles",
+                              text: "Light, Dark or Adaptive, with cleaner dark icons.")
+                    SplashRow(icon: "play.rectangle.fill", title: "Video progress",
+                              text: "Shared videos start the bar where you are.")
+                    SplashRow(icon: "xmark.circle.fill", title: "Clearing",
+                              text: "Clear and Disconnect now remove what the server holds.")
+                    SplashRow(icon: "circle.fill", title: "Status dot",
+                              text: "Pick Online, Idle or Do Not Disturb for the preview.")
+                    SplashRow(icon: "capsule", title: "Glass controls",
+                              text: "Sliding glass selectors, and Liquid Glass off really is off.")
                 }
                 .padding(24)
             }

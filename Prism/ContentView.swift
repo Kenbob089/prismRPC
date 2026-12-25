@@ -6,17 +6,20 @@ struct ContentView: View {
     @Environment(\.scenePhase) var scenePhase
     @State var splash: Splash?
     @AppStorage(Splash.requestKey) var requested = ""
+    @AppStorage(AppearanceKey.liquidGlass) var liquidGlass = true
+    @State var tab = 0
+
+    private static let tabs: [(label: String, icon: String)] = [
+        ("Presence", "sparkles"), ("Presets", "square.stack.3d.up.fill"),
+        ("Automations", "bolt.fill"), ("Settings", "gearshape.fill")
+    ]
 
     var body: some View {
-        TabView {
-            PresenceView()
-                .tabItem { Label("Presence", systemImage: "sparkles") }
-            PresetsView()
-                .tabItem { Label("Presets", systemImage: "square.stack.3d.up.fill") }
-            AutomationsView()
-                .tabItem { Label("Automations", systemImage: "bolt.fill") }
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+        TabView(selection: $tab) {
+            page(0) { PresenceView() }
+            page(1) { PresetsView() }
+            page(2) { AutomationsView() }
+            page(3) { SettingsView() }
         }
         .prismAppearance()
         .fullScreenCover(item: $splash, onDismiss: { Splash.markSeen() }) { item in
@@ -51,6 +54,42 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .prismStoreChanged).receive(on: RunLoop.main)) { _ in
             syncService.reload()
         }
+    }
+
+    /// iOS 26 always draws its tab bar as Liquid Glass, so with that switched
+    /// off Prism hides it and draws a plain one.
+    private func page<Content: View>(_ index: Int, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .toolbar(liquidGlass ? .visible : .hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !liquidGlass { plainTabBar }
+            }
+            .tabItem { Label(Self.tabs[index].label, systemImage: Self.tabs[index].icon) }
+            .tag(index)
+    }
+
+    private var plainTabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.tabs.indices, id: \.self) { index in
+                Button {
+                    tab = index
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: Self.tabs[index].icon).font(.system(size: 20))
+                        Text(Self.tabs[index].label).font(.caption2)
+                    }
+                    .foregroundStyle(tab == index ? Color.primary : Color.secondary)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == index ? .isSelected : [])
+            }
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .background(Color(.secondarySystemBackground).ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Divider() }
     }
 }
 

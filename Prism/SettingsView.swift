@@ -8,8 +8,6 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.cornerRadius) var cornerRadius = AppearanceKey.defaultRadius
     @AppStorage(AppearanceKey.compact) var compact = false
     @AppStorage(AppearanceKey.developer) var showDeveloper = false
-    @AppStorage("prism.darkIcons") var darkIcons = false
-    @AppStorage("prism.iconStyle") var iconStyle = "adaptive"
     @AppStorage("prism.richApps") var richApps = false
     @AppStorage("prism.keepCountdowns") var keepCountdowns = false
     @State var minutes = PrismStorage.rotationMinutes
@@ -57,10 +55,7 @@ struct SettingsView: View {
 
     private var appearanceCard: some View {
         GlassCard("Appearance", icon: "paintpalette.fill") {
-            Picker("Theme", selection: $theme) {
-                ForEach(AppTheme.allCases) { Text($0.label).tag($0.rawValue) }
-            }
-            .pickerStyle(.segmented)
+            GlassSegmented(options: AppTheme.allCases.map { ($0.rawValue, $0.label) }, selection: $theme)
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 34))], spacing: 10) {
                 ForEach(swatches, id: \.self) { hex in
@@ -78,19 +73,10 @@ struct SettingsView: View {
             }
             ColorPicker("Custom accent", selection: accent, supportsOpacity: false)
 
-            Toggle("Dark app icons", isOn: $darkIcons)
-                .prismToggle()
-                .onChange(of: darkIcons) { _, _ in Task { await syncService.refreshAppearance() } }
-            if darkIcons {
-                Picker("Icon style", selection: $iconStyle) {
-                    Text("Adaptive").tag("adaptive")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: iconStyle) { _, _ in Task { await syncService.refreshAppearance() } }
-            }
-            Text("For iOS statuses. Apple doesn't share apps' own dark icons, so Prism makes one and stores it on the Prism server. Adaptive follows your device's appearance each time a status is sent.")
+            Text("App icon style")
+                .font(.subheadline.weight(.semibold))
+            IconStylePicker()
+            Text("For iOS statuses. Apple doesn't share apps' own dark icons, so Prism makes one. Adaptive follows your device's light or dark mode, and updates when you open Prism. To switch while it's closed, add Keep Prism Presence Alive to a sunrise and sunset automation in Shortcuts.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Toggle("Liquid Glass", isOn: $liquidGlass).prismToggle()

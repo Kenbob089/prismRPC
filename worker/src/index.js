@@ -34,8 +34,16 @@ function discord(env, path, token, body) {
   });
 }
 
-const endSession = (env, token, session) =>
-  session ? discord(env, "/users/@me/headless-sessions/delete", token, { token: session }).catch(() => {}) : null;
+// True once the session is gone. Discord answers 400 or 404 if it already was.
+async function endSession(env, token, session) {
+  if (!session) return true;
+  try {
+    const res = await discord(env, "/users/@me/headless-sessions/delete", token, { token: session });
+    return res.ok || res.status === 400 || res.status === 404;
+  } catch {
+    return false;
+  }
+}
 
 // With a rotation, which entry is due now. Its timer restarts with each turn.
 function activityNow(record) {
@@ -90,16 +98,53 @@ export class StayOnline extends DurableObject {
     await this.note("Started");
     // Prism deletes its own old sessions. Only one opened here, which Prism has
     // never heard of, is this object's to take down.
-    if (old?.made && !same) await endSession(this.env, next.token, old.session);
+    if (old?.made && !same) await this.end(next.token, old.session);
+    return this.key();
+  }
+
+  // Proof, given to the Prism that started a status, that it may stop it.
+  async key() {
+    let key = await this.ctx.storage.get("key");
+    if (!key) {
+      key = crypto.randomUUID();
+      await this.ctx.storage.put("key", key);
+    }
+    return key;
+  }
+
+  async holds(key) {
+    return Boolean(key) && key === (await this.ctx.storage.get("key"));
+  }
+
+  // Deletes a session, and keeps trying for a while if Discord won't.
+  async end(token, session) {
+    if (await endSession(this.env, token, session)) return;
+    const doomed = (await this.ctx.storage.get("doomed")) ?? [];
+    await this.ctx.storage.put("doomed", [...doomed, { token, session, tries: 0 }].slice(-5));
+    await this.note("Discord wouldn't delete the status yet; trying again");
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
+  }
+
+  async retryDoomed() {
+    const doomed = (await this.ctx.storage.get("doomed")) ?? [];
+    const left = [];
+    for (const item of doomed) {
+      if (!(await endSession(this.env, item.token, item.session)) && item.tries < 5) {
+        left.push({ ...item, tries: item.tries + 1 });
+      }
+    }
+    if (left.length) await this.ctx.storage.put("doomed", left);
+    else await this.ctx.storage.delete("doomed");
+    return left.length > 0;
   }
 
   async stop(token, keepStatus) {
     const old = await this.ctx.storage.get("record");
     await this.wipe();
     if (old) await this.note("Stopped by Prism");
-    if (!old || keepStatus) return false;
-    await endSession(this.env, token, old.session);
-    return true;
+    if (!old || keepStatus) return { removed: false, sessions: [] };
+    await this.end(token, old.session);
+    return { removed: true, sessions: old.session ? [old.session] : [] };
   }
 
   // Forgets the status and its token, keeping only the history.
@@ -120,13 +165,17 @@ export class StayOnline extends DurableObject {
   }
 
   async alarm() {
+    const waiting = await this.retryDoomed();
     const record = await this.ctx.storage.get("record");
-    if (!record) return;
+    if (!record) {
+      if (waiting) await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
+      return;
+    }
 
     if (Date.now() >= record.until * 1000) {
       await this.wipe();
       await this.note("Time was up, so the status was removed");
-      await endSession(this.env, record.token, record.session);
+      await this.end(record.token, record.session);
       return;
     }
 
@@ -364,6 +413,18 @@ export default {
       }
       if (url.pathname !== "/stay") return json({ error: "not_found" }, 404);
 
+      // Stopping with the key from starting needs no help from Discord, which
+      // often turns this server away for asking too much.
+      if (request.method === "DELETE") {
+        const [userId, key] = (request.headers.get("X-Prism-Key") || "").split(".");
+        const token = /^Bearer\s+(\S+)$/i.exec(request.headers.get("Authorization") || "")?.[1];
+        const keep = url.searchParams.get("keep") === "1";
+        if (token && /^\d+$/.test(userId || "")) {
+          const stub = env.STAY.get(env.STAY.idFromName(userId));
+          if (await stub.holds(key)) return json({ ok: true, ...(await stub.stop(token, keep)) });
+        }
+      }
+
       const auth = await authenticate(request, env);
       if (auth.error) return auth.error;
       const user = env.STAY.get(env.STAY.idFromName(auth.userId));
@@ -371,8 +432,8 @@ export default {
       if (request.method === "GET") return json(await user.report());
 
       if (request.method === "DELETE") {
-        const removed = await user.stop(auth.token, url.searchParams.get("keep") === "1");
-        return json({ ok: true, removed });
+        const stopped = await user.stop(auth.token, url.searchParams.get("keep") === "1");
+        return json({ ok: true, ...stopped });
       }
       if (request.method !== "PUT") return json({ error: "not_found" }, 404);
 
@@ -405,8 +466,8 @@ export default {
       const videoEnd = !rotation && activity.type === 3 ? Math.ceil(Number(activity.timestamps?.end) / 1000) : 0;
       const stop = videoEnd > now ? Math.min(until, videoEnd + 60) : until;
 
-      await user.start({ token: auth.token, session, activity, until: stop, ...(rotation ? { rotation, interval } : {}) });
-      return json({ ok: true, until: stop });
+      const key = await user.start({ token: auth.token, session, activity, until: stop, ...(rotation ? { rotation, interval } : {}) });
+      return json({ ok: true, until: stop, key: `${auth.userId}.${key}` });
     } catch (error) {
       console.error(error.message);
       return json({ error: "internal_error" }, 500);

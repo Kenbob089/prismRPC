@@ -38,6 +38,7 @@ struct DiscordProfile: Codable, Equatable {
     var id: String
     var name: String
     var avatar: String?
+    var username: String?
 
     var avatarURL: URL? {
         if let avatar {
@@ -219,7 +220,8 @@ actor DiscordAPI {
         let (data, status) = try await send("users/@me", method: "GET", token: token)
         guard status == 200 else { throw failure(status, data) }
         let user = try JSONDecoder().decode(User.self, from: data)
-        PrismStorage.profile = DiscordProfile(id: user.id, name: user.global_name ?? user.username, avatar: user.avatar)
+        PrismStorage.profile = DiscordProfile(id: user.id, name: user.global_name ?? user.username, avatar: user.avatar,
+                                             username: user.username)
     }
 
     // MARK: Presence
@@ -405,6 +407,8 @@ actor DiscordAPI {
             if minutes > 0, !config.isIdle, let current {
                 var rotation: [DiscordActivity] = []
                 if PrismStorage.rotationOn {
+                    let shownDark = PrismStorage.sentDarkIcon
+                    defer { PrismStorage.sentDarkIcon = shownDark }
                     for var item in PrismStorage.rotationItems {
                         item.restartTimer()
                         Device.localize(&item)
@@ -508,8 +512,12 @@ actor DiscordAPI {
         let raw = config.largeImage
         guard config.platform == "ios" else { return raw }
         let rounded = config.roundIcon ?? PrismStorage.roundIcons
+        PrismStorage.sentDarkIcon = false
         #if canImport(UIKit)
-        if PrismStorage.darkIcons, let dark = await IconStyler.dark(raw, rounded: rounded) { return dark }
+        if let dark = await IconStyler.dark(raw, rounded: rounded) {
+            PrismStorage.sentDarkIcon = true
+            return dark
+        }
         #endif
         return rounded ? await IconShape.rounded(raw) : raw
     }

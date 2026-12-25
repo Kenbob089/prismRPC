@@ -116,8 +116,28 @@ enum YouTube {
         let embed = try JSONDecoder().decode(Embed.self, from: try await fetch(parts.url!))
         // The length is a bonus: without it the status counts up instead.
         let page = try? await fetch(URL(string: "https://www.youtube.com/watch?v=\(id)")!)
-        return Video(id: id, title: embed.title, channel: embed.author_name,
-                     seconds: page.flatMap { length(inPage: String(decoding: $0, as: UTF8.self)) })
+        var seconds = page.flatMap { length(inPage: String(decoding: $0, as: UTF8.self)) }
+        if seconds == nil { seconds = await playerLength(id: id) }
+        return Video(id: id, title: embed.title, channel: embed.author_name, seconds: seconds)
+    }
+
+    /// A second way to get the length, for when the watch page doesn't say.
+    private static func playerLength(id: String) async -> Int? {
+        var request = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 8
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = [
+            "videoId": id,
+            "context": ["client": ["clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en"]]
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let details = reply["videoDetails"] as? [String: Any],
+              let seconds = (details["lengthSeconds"] as? String).flatMap({ Int($0) }),
+              seconds > 0 else { return nil }
+        return seconds
     }
 
     private static func fetch(_ url: URL) async throws -> Data {
@@ -143,13 +163,13 @@ enum YouTube {
         config.smallImage = appIcon ?? ""
         config.smallImageText = "YouTube"
         if let seconds = video.seconds, seconds - watched > 0 {
+            // The whole video, started that long ago, so Discord's bar sits at the right place.
             config.timerMode = .countdown
-            config.countdownSeconds = min(seconds - watched, PresenceConfig.maxCountdown)
+            config.countdownSeconds = min(seconds, PresenceConfig.maxCountdown)
         } else {
             config.timerMode = .elapsed
         }
-        // Counting up starts from where the viewer is.
-        config.timerStartedAt = config.timerMode == .elapsed ? now.addingTimeInterval(-TimeInterval(watched)) : now
+        config.timerStartedAt = now.addingTimeInterval(-TimeInterval(watched))
         config.buttons = [PresenceButton(label: "Watch", url: video.watchURL)]
         return config
     }

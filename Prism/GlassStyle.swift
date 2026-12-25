@@ -217,7 +217,12 @@ struct GlassCard<Content: View>: View {
         VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             if let title {
                 HStack(spacing: 8) {
-                    if let icon {
+                    if icon == GlassCardIcon.appTemplate {
+                        AppTemplateIcon()
+                            .stroke(accent, lineWidth: 1.2)
+                            .frame(width: 19, height: 19)
+                            .accessibilityHidden(true)
+                    } else if let icon {
                         Image(systemName: icon).foregroundStyle(accent)
                     }
                     Text(title).font(.headline)
@@ -278,5 +283,166 @@ struct PrismButtonStyle: ButtonStyle {
             .shadow(color: Color.black.opacity(0.25), radius: 10, x: 0, y: 5)
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
+    }
+}
+
+enum GlassCardIcon {
+    static let appTemplate = "prism.appTemplate"
+}
+
+/// The blank icon iOS shows for an app without one: a grid and two circles.
+struct AppTemplateIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        let box = CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
+        var path = Path(roundedRect: box, cornerRadius: side * 0.23, style: .continuous)
+        for part in [0.3, 0.7] {
+            path.move(to: CGPoint(x: box.minX + side * part, y: box.minY))
+            path.addLine(to: CGPoint(x: box.minX + side * part, y: box.maxY))
+            path.move(to: CGPoint(x: box.minX, y: box.minY + side * part))
+            path.addLine(to: CGPoint(x: box.maxX, y: box.minY + side * part))
+        }
+        for radius in [0.36, 0.2] {
+            path.addEllipse(in: CGRect(x: box.midX - side * radius, y: box.midY - side * radius,
+                                       width: side * radius * 2, height: side * radius * 2))
+        }
+        return path
+    }
+}
+
+/// A segmented control whose selection is a pill of glass that slides, by tap or drag.
+struct GlassSegmented<Value: Hashable>: View {
+    let options: [(value: Value, label: String)]
+    @Binding var selection: Value
+    @AppStorage(AppearanceKey.liquidGlass) var liquidGlass = true
+    @Namespace private var space
+    @State private var width: CGFloat = 0
+
+    init(options: [(Value, String)], selection: Binding<Value>) {
+        self.options = options.map { (value: $0.0, label: $0.1) }
+        _selection = selection
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                Button {
+                    select(option.value)
+                } label: {
+                    Text(option.label)
+                        .font(.subheadline.weight(selection == option.value ? .semibold : .regular))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .contentShape(Capsule())
+                        .background {
+                            if selection == option.value {
+                                pill.matchedGeometryEffect(id: "pill", in: space)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == option.value ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.primary.opacity(0.08), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(liquidGlass ? 0.12 : 0), lineWidth: 1))
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { width = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, value in width = value }
+            }
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12).onChanged { drag in
+                guard width > 0, abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                let index = Int(drag.location.x / width * CGFloat(options.count))
+                select(options[min(max(index, 0), options.count - 1)].value)
+            }
+        )
+    }
+
+    private func select(_ value: Value) {
+        guard value != selection else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.72)) { selection = value }
+    }
+
+    @ViewBuilder
+    private var pill: some View {
+        let flat = Capsule().fill(Color.primary.opacity(0.18))
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), liquidGlass {
+            flat.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            flat
+        }
+        #else
+        flat
+        #endif
+    }
+}
+
+struct IconStylePicker: View {
+    @Environment(DiscordSyncService.self) var syncService
+    @AppStorage("prism.iconStyle") var iconStyle = "light"
+
+    var body: some View {
+        GlassSegmented(options: [("adaptive", "Adaptive"), ("light", "Light"), ("dark", "Dark")],
+                       selection: Binding(
+                        get: { iconStyle },
+                        set: { value in
+                            iconStyle = value
+                            Task { await syncService.refreshAppearance() }
+                        }))
+    }
+}
+
+enum PresenceStatus: String, CaseIterable, Identifiable {
+    case online, idle, dnd, invisible
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .online: return "Online"
+        case .idle: return "Idle"
+        case .dnd: return "Do Not Disturb"
+        case .invisible: return "Invisible"
+        }
+    }
+}
+
+/// Discord's status marks, drawn from system symbols.
+struct StatusDot: View {
+    let status: PresenceStatus
+    let ring: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .black))
+            .foregroundStyle(color)
+            .padding(2.5)
+            .background(ring, in: Circle())
+    }
+
+    private var symbol: String {
+        switch status {
+        case .online: return "circle.fill"
+        case .idle: return "moon.fill"
+        case .dnd: return "minus.circle.fill"
+        case .invisible: return "circle"
+        }
+    }
+
+    private var color: Color {
+        switch status {
+        case .online: return Color(hex: "#23A55A")
+        case .idle: return Color(hex: "#F0B232")
+        case .dnd: return Color(hex: "#F23F43")
+        case .invisible: return Color(hex: "#80848E")
+        }
     }
 }

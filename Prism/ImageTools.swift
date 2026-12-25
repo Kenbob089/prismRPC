@@ -57,6 +57,7 @@ enum IconStyler {
     /// A link to the dark version of an app icon, or nil to use the normal one.
     static func dark(_ raw: String, rounded: Bool) async -> String? {
         guard IconShape.isAppIcon(raw), let url = URL(string: raw.trimmed) else { return nil }
+        PrismStorage.migrateIconStyle()
         let style = PrismStorage.iconStyle
         if style == "light" { return nil }
         if style == "adaptive" {
@@ -65,7 +66,7 @@ enum IconStyler {
         }
 
         // Reuse the upload if the server still has it.
-        let key = "prism.dark.\(rounded)|\(raw)"
+        let key = "prism.dark2.\(rounded)|\(raw)"
         if let saved = UserDefaults.standard.string(forKey: key), let link = URL(string: saved) {
             var check = URLRequest(url: link)
             check.httpMethod = "HEAD"

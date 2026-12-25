@@ -72,7 +72,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         rotating = PrismStorage.rotationOn
         if !rotating { stopLoop() }
         if isConnected {
-            statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
+            let handle = PrismStorage.profile?.username.map { " (@\($0))" } ?? ""
+            statusMessage = connectedUsername.map { "Connected as \($0)\(handle)" } ?? "Connected to Discord"
         } else {
             statusMessage = "Not connected"
         }
@@ -135,7 +136,11 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         }
         // Don't re-send what was only just sent: that is how rate limits happen.
         let stale = lastSyncDate.map { Date().timeIntervalSince($0) > 5 * 60 } ?? true
-        guard PrismStorage.pending != nil || (PrismStorage.showing != nil && stale) else { return }
+        // Adaptive icons: send again if the device changed between light and dark.
+        let restyle = PrismStorage.showing?.platform == "ios" && PrismStorage.iconStyle == "adaptive"
+            && PrismStorage.sentDarkIcon != (UIScreen.main.traitCollection.userInterfaceStyle == .dark)
+            && IconShape.isAppIcon(PrismStorage.showing?.largeImage ?? "")
+        guard PrismStorage.pending != nil || (PrismStorage.showing != nil && (stale || restyle)) else { return }
         await resend()
     }
 

@@ -31,14 +31,19 @@ enum StayOnline {
             let rotation: [DiscordActivity]?
             let interval: Int?
         }
-        struct Reply: Decodable { let until: Int }
+        struct Reply: Decodable {
+            let until: Int
+            let key: String?
+        }
         let until = Int(Date().timeIntervalSince1970) + minutes * 60
         let rotates = rotation.count > 1
         let body = try JSONEncoder().encode(Body(activity: activity, session: session, until: until,
                                                  rotation: rotates ? rotation : nil,
                                                  interval: rotates ? interval : nil))
         let data = try await send("stay", method: "PUT", token: token, body: body)
-        let granted = (try? JSONDecoder().decode(Reply.self, from: data))?.until ?? until
+        let reply = try? JSONDecoder().decode(Reply.self, from: data)
+        if let key = reply?.key { PrismStorage.stayKey = key }
+        let granted = reply?.until ?? until
         PrismStorage.stayUntil = Date(timeIntervalSince1970: TimeInterval(granted))
         PrismStorage.serverRotating = rotates
         PrismStorage.log("Stay online until \(PrismStorage.stayUntil?.formatted(date: .abbreviated, time: .shortened) ?? "?")")
@@ -67,11 +72,19 @@ enum StayOnline {
     /// Returns true if the server was holding a status and has taken it down.
     @discardableResult
     static func stop(token: String, keepStatus: Bool) async throws -> Bool {
-        struct Reply: Decodable { let removed: Bool? }
+        struct Reply: Decodable {
+            let removed: Bool?
+            let sessions: [String]?
+        }
         let data = try await send(keepStatus ? "stay?keep=1" : "stay", method: "DELETE", token: token)
         PrismStorage.stayUntil = nil
         PrismStorage.serverRotating = false
-        return (try? JSONDecoder().decode(Reply.self, from: data))?.removed ?? false
+        let reply = try? JSONDecoder().decode(Reply.self, from: data)
+        // Discord can turn the server away, so this device deletes these too.
+        for session in reply?.sessions ?? [] where !PrismStorage.staleSessions.contains(session) {
+            PrismStorage.staleSessions.append(session)
+        }
+        return reply?.removed ?? false
     }
 
     private static func send(_ path: String, method: String, token: String, body: Data? = nil) async throws -> Data {
@@ -79,6 +92,8 @@ enum StayOnline {
         request.httpMethod = method
         request.timeoutInterval = method == "DELETE" ? 8 : 15
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // Lets the server stop without having to ask Discord who this is.
+        if method == "DELETE", let key = PrismStorage.stayKey { request.setValue(key, forHTTPHeaderField: "X-Prism-Key") }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         let (data, response) = try await URLSession.shared.data(for: request)

@@ -177,14 +177,37 @@ enum PrismStorage {
             .map(\.config).prefix(10))
     }
 
-    static var darkIcons: Bool {
-        get { defaults.bool(forKey: "prism.darkIcons") }
-        set { defaults.set(newValue, forKey: "prism.darkIcons") }
+    /// 2.6 had a "Dark app icons" switch in front of the styles. Without it on,
+    /// icons stay light.
+    static func migrateIconStyle() {
+        guard !defaults.bool(forKey: "prism.iconMigrated") else { return }
+        if !defaults.bool(forKey: "prism.darkIcons") {
+            iconStyle = "light"
+        } else if defaults.string(forKey: "prism.iconStyle") == nil {
+            iconStyle = "adaptive"
+        }
+        defaults.set(true, forKey: "prism.iconMigrated")
     }
 
-    /// "adaptive", "light" or "dark".
+    /// Whether the icon last sent was the dark one.
+    static var sentDarkIcon: Bool {
+        get { defaults.bool(forKey: "prism.sentDarkIcon") }
+        set { defaults.set(newValue, forKey: "prism.sentDarkIcon") }
+    }
+
+    /// The dot on the preview. Discord doesn't let Prism read the real one.
+    static var presenceStatus: String {
+        get { defaults.string(forKey: "prism.presenceStatus") ?? "online" }
+        set { defaults.set(newValue, forKey: "prism.presenceStatus") }
+    }
+
+    static var stayKey: String? {
+        get { defaults.string(forKey: "prism.stayKey") }
+        set { defaults.set(newValue, forKey: "prism.stayKey") }
+    }
+
     static var iconStyle: String {
-        get { defaults.string(forKey: "prism.iconStyle") ?? "adaptive" }
+        get { defaults.string(forKey: "prism.iconStyle") ?? "light" }
         set { defaults.set(newValue, forKey: "prism.iconStyle") }
     }
 
@@ -276,6 +299,7 @@ enum PrismStorage {
         published = nil
         previous = nil
         stayUntil = nil
+        stayKey = nil
         pending = nil
         syncIssue = nil
         notice = nil
