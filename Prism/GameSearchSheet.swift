@@ -8,18 +8,18 @@ struct GameSearchSheet: View {
     @State var games: [Game] = []
     @State var loading = true
     @State var failure: String?
+    @State var recent = PrismStorage.recentGames
 
     var body: some View {
         NavigationStack {
-            List(GameCatalog.search(term, in: games)) { game in
-                Button {
-                    onPick(game)
-                    dismiss()
-                } label: {
-                    HStack(spacing: 12) {
-                        PresenceArtwork(raw: game.iconURL, side: 44, radius: 10, fallback: "gamecontroller.fill")
-                        Text(game.name).foregroundStyle(.primary)
+            List {
+                if term.trimmed.isEmpty {
+                    if !recent.isEmpty {
+                        Section("Recent") { ForEach(recent) { row($0) } }
                     }
+                    Section("Suggested") { ForEach(GameCatalog.suggestions(in: games)) { row($0) } }
+                } else {
+                    ForEach(GameCatalog.search(term, in: games)) { row($0) }
                 }
             }
             .overlay {
@@ -27,9 +27,6 @@ struct GameSearchSheet: View {
                     ProgressView("Getting Discord's games")
                 } else if let failure {
                     ContentUnavailableView("No game list", systemImage: "wifi.slash", description: Text(failure))
-                } else if term.trimmed.isEmpty {
-                    ContentUnavailableView("Find a game", systemImage: "gamecontroller",
-                                           description: Text("\(games.count) games Discord recognises."))
                 }
             }
             .navigationTitle("Discord games")
@@ -49,6 +46,47 @@ struct GameSearchSheet: View {
                 }
                 loading = false
             }
+        }
+    }
+
+    private func row(_ game: Game) -> some View {
+        GameRow(game: game) { picked in
+            PrismStorage.remember(picked)
+            onPick(picked)
+            dismiss()
+        }
+    }
+}
+
+private struct GameRow: View {
+    let game: Game
+    let onPick: (Game) -> Void
+    @State var resolved: Game?
+    @State var picking = false
+
+    private var shown: Game { resolved ?? game }
+
+    var body: some View {
+        Button {
+            guard !picking else { return }
+            picking = true
+            Task {
+                onPick(await GameCatalog.withIcon(shown))
+                picking = false
+            }
+        } label: {
+            HStack(spacing: 12) {
+                PresenceArtwork(raw: shown.iconURL, side: 44, radius: 10, fallback: "gamecontroller.fill")
+                VStack(alignment: .leading) {
+                    Text(game.name).foregroundStyle(.primary)
+                    if let platform = PresenceConfig.platforms.first(where: { $0.id == game.platform }) {
+                        Text(platform.label).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .task {
+            if game.iconURL.isEmpty { resolved = await GameCatalog.withIcon(game) }
         }
     }
 }

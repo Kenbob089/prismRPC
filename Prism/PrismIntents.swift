@@ -3,6 +3,7 @@ import Foundation
 
 enum IntentActivityType: String, AppEnum {
     case playing = "Playing"
+    case streaming = "Streaming"
     case listening = "Listening"
     case watching = "Watching"
     case competing = "Competing"
@@ -11,6 +12,7 @@ enum IntentActivityType: String, AppEnum {
 
     static var caseDisplayRepresentations: [IntentActivityType: DisplayRepresentation] = [
         .playing: "Playing",
+        .streaming: "Streaming",
         .listening: "Listening",
         .watching: "Watching",
         .competing: "Competing"
@@ -131,6 +133,9 @@ struct SetAppStatusIntent: AppIntent {
     @Parameter(title: "App")
     var app: String
 
+    @Parameter(title: "Rounded iOS Icon", description: "Only changes this action. Leave empty to use Prism's setting.")
+    var roundedIcon: Bool?
+
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let message = try await reporting("Set Status to App \(app)") {
             // Opening YouTube shouldn't replace the video you shared.
@@ -144,7 +149,9 @@ struct SetAppStatusIntent: AppIntent {
             let found = await AppCatalog.lookup(app)
             guard ticket == PrismStorage.generation else { return "A newer status was sent." }
             var config = AppStatus.config(named: app, found: found, preset: preset, useRich: PrismStorage.richApps)
+            config.roundIcon = roundedIcon
             config.continueTimer(from: PrismStorage.showing)
+            if let found { PrismStorage.remember(found) }
             try await DiscordAPI.commit(config)
             return "Now showing \(app)."
         }
@@ -171,7 +178,10 @@ struct SetGameStatusIntent: AppIntent {
                 throw GameIntentError.missing
             }
             guard ticket == PrismStorage.generation else { return "A newer status was sent." }
-            var config = GameCatalog.config(for: match, platform: platform?.rawValue ?? "ios")
+            let game = await GameCatalog.withIcon(match)
+            guard ticket == PrismStorage.generation else { return "A newer status was sent." }
+            PrismStorage.remember(game)
+            var config = GameCatalog.config(for: game, platform: platform?.rawValue ?? game.platform ?? "ios")
             config.continueTimer(from: PrismStorage.showing)
             try await DiscordAPI.commit(config)
             return "Now showing \(match.name)."
@@ -192,14 +202,14 @@ extension GameCatalog.Unavailable: CustomLocalizedStringResourceConvertible {
 }
 
 enum IntentPlatform: String, AppEnum {
-    case ios, android, desktop, ps5, ps4, xbox, samsung
+    case ios, android, desktop, ps5, ps4, xbox, embedded
     case metaQuest = "meta_quest"
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Platform"
 
     static var caseDisplayRepresentations: [IntentPlatform: DisplayRepresentation] = [
         .ios: "iOS", .android: "Android", .desktop: "Desktop", .ps5: "PlayStation 5",
-        .ps4: "PlayStation 4", .xbox: "Xbox", .samsung: "Samsung TV", .metaQuest: "Meta Quest"
+        .ps4: "PlayStation 4", .xbox: "Xbox", .embedded: "Embedded", .metaQuest: "Meta Quest"
     ]
 }
 
@@ -274,6 +284,9 @@ struct UpdatePresenceIntent: AppIntent {
     @Parameter(title: "Party Maximum")
     var partyMax: Int?
 
+    @Parameter(title: "Stream Link (Twitch or YouTube)")
+    var streamURL: String?
+
     @Parameter(title: "Button 1 Label")
     var button1Label: String?
 
@@ -294,6 +307,7 @@ struct UpdatePresenceIntent: AppIntent {
         config.activityType = PrismActivityType(rawValue: activityType.rawValue) ?? .playing
         config.details = details
         config.state = state
+        config.streamURL = streamURL ?? ""
         config.largeImage = largeImage ?? ""
         config.largeImageText = largeImageText ?? ""
         config.smallImage = smallImage ?? ""

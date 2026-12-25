@@ -87,6 +87,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         defer { isBusy = false }
 
         var updated = config
+        updated.roundIcon = nil
         updated.ensureTimerRunning()
         PrismStorage.resumeCountdown(&updated)
         config = updated
@@ -141,6 +142,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     /// Re-sends the current status after a setting that changes how it looks.
     func refreshAppearance() async {
         guard isConnected, PrismStorage.showing != nil else { return }
+        // The app's own settings replace anything a shortcut chose for one status.
+        PrismStorage.published?.roundIcon = nil
         await resend()
     }
 
@@ -232,6 +235,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     func activate(_ preset: PresencePreset) {
         var next = preset.config
         next.restartTimer()
+        PrismStorage.remember(app)
         config = next
         Task { await sync() }
     }
@@ -256,6 +260,17 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
                 report(error)
             }
         }
+    }
+
+    var canRestore: Bool { PrismStorage.previous != nil }
+
+    /// Goes back to the status shown before this one.
+    func restorePrevious() async {
+        guard var earlier = PrismStorage.previous else { return }
+        earlier.roundIcon = nil
+        earlier.restartTimer()
+        config = earlier
+        await sync()
     }
 
     func restartTimer() {

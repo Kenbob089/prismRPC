@@ -5,6 +5,8 @@ struct PresenceView: View {
     @Environment(DiscordSyncService.self) var syncService
     @AppStorage(AppearanceKey.compact) var compact = false
     @State var newPreset: PresencePreset?
+    @AppStorage("prism.roundIcons") var roundIcons = false
+    @AppStorage("prism.darkIcons") var darkIcons = false
 
     var body: some View {
         @Bindable var service = syncService
@@ -18,6 +20,7 @@ struct PresenceView: View {
                     PresenceEditor(config: $service.config) {
                         Task { await syncService.sync() }
                     }
+                    iconCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
@@ -39,6 +42,33 @@ struct PresenceView: View {
                     .prismAppearance()
             }
         }
+    }
+
+    private var iconCard: some View {
+        let isIOS = syncService.config.platform == "ios"
+        return GlassCard("iOS app icons", icon: "app.fill") {
+            Toggle("Rounded app icons", isOn: iconToggle($roundIcons, isIOS))
+                .prismToggle()
+                .disabled(!isIOS)
+            Toggle("Dark app icons", isOn: iconToggle($darkIcons, isIOS))
+                .prismToggle()
+                .disabled(!isIOS)
+            Text(isIOS
+                 ? "Changes the large image on Discord. Choose the dark style in Settings."
+                 : "Available when the status shows as played on iOS.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func iconToggle(_ setting: Binding<Bool>, _ isIOS: Bool) -> Binding<Bool> {
+        Binding(
+            get: { isIOS && setting.wrappedValue },
+            set: { value in
+                setting.wrappedValue = value
+                Task { await syncService.refreshAppearance() }
+            }
+        )
     }
 
     private var connectionCard: some View {
@@ -153,6 +183,12 @@ struct PresenceView: View {
             .accessibilityLabel("Clear status")
 
             Menu {
+                Button {
+                    Task { await syncService.restorePrevious() }
+                } label: {
+                    Label("Restore previous status", systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!syncService.canRestore || !syncService.isConnected)
                 Button {
                     newPreset = PresencePreset(
                         name: syncService.config.title,

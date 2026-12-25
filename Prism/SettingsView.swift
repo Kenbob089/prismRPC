@@ -8,7 +8,8 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.cornerRadius) var cornerRadius = AppearanceKey.defaultRadius
     @AppStorage(AppearanceKey.compact) var compact = false
     @AppStorage(AppearanceKey.developer) var showDeveloper = false
-    @AppStorage("prism.roundIcons") var roundIcons = false
+    @AppStorage("prism.darkIcons") var darkIcons = false
+    @AppStorage("prism.iconStyle") var iconStyle = "adaptive"
     @AppStorage("prism.richApps") var richApps = false
     @AppStorage("prism.keepCountdowns") var keepCountdowns = false
     @State var minutes = PrismStorage.rotationMinutes
@@ -77,10 +78,19 @@ struct SettingsView: View {
             }
             ColorPicker("Custom accent", selection: accent, supportsOpacity: false)
 
-            Toggle("Rounded app icons on Discord", isOn: $roundIcons)
+            Toggle("Dark app icons", isOn: $darkIcons)
                 .prismToggle()
-                .onChange(of: roundIcons) { _, _ in Task { await syncService.refreshAppearance() } }
-            Text("Gives app icons iOS corners. The Prism server reshapes the icon, so it sees which app it is. If it can't, the normal icon is sent.")
+                .onChange(of: darkIcons) { _, _ in Task { await syncService.refreshAppearance() } }
+            if darkIcons {
+                Picker("Icon style", selection: $iconStyle) {
+                    Text("Adaptive").tag("adaptive")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: iconStyle) { _, _ in Task { await syncService.refreshAppearance() } }
+            }
+            Text("For iOS statuses. Apple doesn't share apps' own dark icons, so Prism makes one and stores it on the Prism server. Adaptive follows your device's appearance each time a status is sent.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Toggle("Liquid Glass", isOn: $liquidGlass).prismToggle()
@@ -94,7 +104,7 @@ struct SettingsView: View {
 
     private var statusCard: some View {
         GlassCard("Statuses", icon: "slider.horizontal.3") {
-            Toggle("Rich app details", isOn: $richApps).prismToggle()
+            Toggle("Built-in rich app details", isOn: $richApps).prismToggle()
             Text("Apps like YouTube and Safari get built-in details, with or without a preset. Off: your preset for the app, or just its name and icon.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

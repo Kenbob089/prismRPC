@@ -66,14 +66,16 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "gamecontroller.fill", title: "Discord games",
-                              text: "Show a real game, and pick PS5, Xbox or another platform.")
-                    SplashRow(icon: "arrow.triangle.2.circlepath", title: "Auto rotation",
-                              text: "Cycle through presets on your own timer, in Settings.")
-                    SplashRow(icon: "slider.horizontal.3", title: "Richer and steadier",
-                              text: "Rich app details, running countdowns, fixed buttons and video timestamps.")
-                    SplashRow(icon: "doc.text.magnifyingglass", title: "Logs",
-                              text: "Shortcut errors now show in the app, with full logs in Settings.")
+                    SplashRow(icon: "photo.on.rectangle", title: "Your own pictures",
+                              text: "Upload an image from your device.")
+                    SplashRow(icon: "moon.fill", title: "Dark app icons",
+                              text: "Adaptive, light or dark, next to rounded corners.")
+                    SplashRow(icon: "gamecontroller.fill", title: "Better game search",
+                              text: "Recents, suggestions, more icons and the right platform.")
+                    SplashRow(icon: "dot.radiowaves.left.and.right", title: "Streaming",
+                              text: "A new activity type, with your stream link.")
+                    SplashRow(icon: "arrow.uturn.backward", title: "Restore previous",
+                              text: "Bring back your last status from the ... menu.")
                 }
                 .padding(24)
             }

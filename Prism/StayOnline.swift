@@ -57,7 +57,7 @@ enum StayOnline {
     private static func send(_ path: String, method: String, token: String, body: Data? = nil) async throws -> Data {
         var request = URLRequest(url: URL(string: "\(server)/\(path)")!)
         request.httpMethod = method
-        request.timeoutInterval = 15
+        request.timeoutInterval = method == "DELETE" ? 8 : 15
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body

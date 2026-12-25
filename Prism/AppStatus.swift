@@ -2,7 +2,7 @@ import Foundation
 
 /// Builds the status for an app, the same way for Shortcuts and "Find an app".
 enum AppStatus {
-    /// Built-in details for well-known apps, used when "Rich app details" is on.
+    /// Built-in details for well-known apps, used when "Built-in rich app details" is on.
     static let rich: [String: (type: PrismActivityType, details: String)] = [
         "youtube": (.watching, "Watching videos"), "tiktok": (.watching, "Scrolling videos"),
         "safari": (.playing, "Browsing the web"), "chrome": (.playing, "Browsing the web"),
@@ -28,7 +28,7 @@ enum AppStatus {
             config.title = title
             config.activityType = entry.type
             config.details = entry.details
-            config.state = "On iPhone"
+            config.state = Device.onText
             config.largeImageText = title
         } else if let preset {
             config = preset.config

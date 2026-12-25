@@ -10,6 +10,15 @@ class_name = "StayOnline"
 tag = "v1"
 new_sqlite_classes = ["StayOnline"]
 
+# Uploaded pictures and dark app icons.
+[[durable_objects.bindings]]
+name = "UPLOADS"
+class_name = "ImageStore"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ImageStore"]
+
 # Used to round app icons. The free plan covers 5,000 different icons a month.
 [images]
 binding = "IMAGES"

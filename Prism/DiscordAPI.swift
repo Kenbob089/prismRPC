@@ -72,6 +72,7 @@ struct DiscordActivity: Encodable, Equatable {
     var type: Int
     var application_id: String
     var platform: String
+    var url: String?
     var details: String?
     var state: String?
     var timestamps: Timestamps?
@@ -101,6 +102,9 @@ struct DiscordActivity: Encodable, Equatable {
         name = safe.title.trimmed.isEmpty ? "Prism" : String(safe.title.trimmed.prefix(128))
         switch safe.activityType {
         case .playing: type = 0
+        case .streaming:
+            type = 1
+            if case .secureURL(let link) = ImageReference(safe.streamURL) { url = link.absoluteString }
         case .listening: type = 2
         case .watching: type = 3
         case .competing: type = 5
@@ -224,7 +228,7 @@ actor DiscordAPI {
             return
         }
         do {
-            try await deliver(config, generation: generation)
+            try await deliver(config, generation: generation, renewal: renewal)
         } catch {
             // Remember what didn't go through, so the app can say so and try again.
             if generation == PrismStorage.generation {
@@ -236,7 +240,7 @@ actor DiscordAPI {
         }
     }
 
-    private func deliver(_ config: PresenceConfig, generation: Int) async throws {
+    private func deliver(_ config: PresenceConfig, generation: Int, renewal: Bool) async throws {
         let minutes = PrismStorage.stayMinutes
         var token = try await accessToken()
         // The server can only renew for as long as the token it holds is valid.
@@ -245,28 +249,23 @@ actor DiscordAPI {
             token = try await accessToken(forceRefresh: true)
         }
         var sending = config
-        if PrismStorage.roundIcons {
-            sending.largeImage = await IconShape.rounded(config.largeImage)
-        }
+        Device.localize(&sending)
+        sending.largeImage = await Self.styledIcon(sending)
         let owner = config.applicationID.isEmpty ? Self.clientID : config.applicationID
         var activity = DiscordActivity(sending, applicationID: owner, assetIDs: await assetIDs(for: sending))
 
         // Something newer was sent while we were getting ready.
         guard generation == PrismStorage.generation else { return }
 
-        // What Prism sends takes priority: take down anything the server is still
-        // re-sending before posting a different status, or it would win.
+        // What Prism sends takes priority. Any new status stops whatever the server
+        // is re-sending, even if this device doesn't think it holds anything.
+        let changed = config != PrismStorage.published
         var serverNote: String?
-        let mayHold = minutes > 0 || PrismStorage.stayUntil != nil
-        if !PrismStorage.serverSwept
-            || (mayHold && (config != PrismStorage.published || PrismStorage.serverRotating)) {
+        if !renewal || changed || !PrismStorage.serverSwept {
+            let mayHold = minutes > 0 || PrismStorage.stayUntil != nil
             do {
-                let removed = try await StayOnline.stop(token: token, keepStatus: false)
+                try await StayOnline.stop(token: token, keepStatus: false)
                 PrismStorage.serverSwept = true
-                if removed, let held = PrismStorage.sessionToken {
-                    await deleteQuietly(held, token: token)
-                    PrismStorage.sessionToken = nil
-                }
             } catch {
                 if mayHold { serverNote = error.localizedDescription }
                 PrismStorage.log("Error: \(error.localizedDescription)")
@@ -275,8 +274,10 @@ actor DiscordAPI {
         }
 
         let previous = PrismStorage.sessionToken
-        // A session this old has lapsed. Posting to it can succeed and show nothing.
-        var session = PrismStorage.sessionIsLive ? previous : nil
+        // A new status gets a new session. The old one is deleted afterwards, which
+        // also tells the server (if it still has it) that it has been replaced.
+        // Only an unchanged, live status is updated in place.
+        var session = !changed && PrismStorage.sessionIsLive ? previous : nil
         var note: String?
 
         var (data, status) = try await postSession(activity, session: session, token: token)
@@ -294,6 +295,13 @@ actor DiscordAPI {
             }
         }
         // If Discord refuses part of the status, send the rest rather than nothing.
+        if status == 400, activity.type == 1 {
+            PrismStorage.log("Error: Discord refused streaming: \(Self.body(data))")
+            activity.type = 0
+            activity.url = nil
+            note = "Discord wouldn't accept Streaming from Prism, so it shows as Playing."
+            (data, status) = try await postSession(activity, session: session, token: token)
+        }
         if status == 400 || status == 403, activity.application_id != Self.clientID {
             PrismStorage.log("Error: Discord refused the game: \(Self.body(data))")
             activity.application_id = Self.clientID
@@ -320,9 +328,14 @@ actor DiscordAPI {
         struct Reply: Decodable { let token: String }
         let current = (try? JSONDecoder().decode(Reply.self, from: data))?.token ?? session
         // A newer status finished while this one was still on its way.
-        guard generation >= delivered else { return }
+        guard generation >= delivered else {
+            if let current, current != PrismStorage.sessionToken { PrismStorage.staleSessions.append(current) }
+            await deleteStale(token: token)
+            return
+        }
         delivered = generation
         PrismStorage.sessionToken = current
+        if let old = PrismStorage.published, !old.isSameStatus(as: config) { PrismStorage.previous = old }
         PrismStorage.published = config
         PrismStorage.pending = nil
         PrismStorage.syncIssue = nil
@@ -331,10 +344,9 @@ actor DiscordAPI {
         PrismStorage.markSynced()
         PrismStorage.log("Sent \(config.title)")
 
-        // Don't leave an abandoned session showing beside the new one.
-        if let previous, previous != current, session != previous {
-            await deleteQuietly(previous, token: token)
-        }
+        // Don't leave a replaced session showing beside the new one.
+        if let previous, previous != current { PrismStorage.staleSessions.append(previous) }
+        await deleteStale(token: token)
 
         // The status is already on Discord, so a server problem is only a note.
         do {
@@ -343,7 +355,8 @@ actor DiscordAPI {
                 if PrismStorage.rotationOn {
                     for var item in PrismStorage.rotationItems {
                         item.restartTimer()
-                        if PrismStorage.roundIcons { item.largeImage = await IconShape.rounded(item.largeImage) }
+                        Device.localize(&item)
+                        item.largeImage = await Self.styledIcon(item)
                         rotation.append(DiscordActivity(item, applicationID: Self.clientID,
                                                         assetIDs: await assetIDs(for: item)))
                     }
@@ -408,36 +421,90 @@ actor DiscordAPI {
         // Stop renewals first, or the server would bring the status back.
         // If the server can't be reached, still clear Discord, then report it.
         var serverError: Error?
-        if everywhere || PrismStorage.stayMinutes > 0 || PrismStorage.stayUntil != nil {
+        if PrismStorage.tokens != nil {
+            let mayHold = everywhere || PrismStorage.stayMinutes > 0 || PrismStorage.stayUntil != nil
             do {
                 try await StayOnline.stop(token: try await accessToken(), keepStatus: false)
             } catch {
-                serverError = error
+                if mayHold { serverError = error }
+                PrismStorage.log("Error: \(error.localizedDescription)")
             }
         }
         // A newer status may have been sent while we waited on the server.
         guard generation == PrismStorage.generation else { return }
+        if let shown = PrismStorage.published { PrismStorage.previous = shown }
         PrismStorage.published = nil
-        guard let session = PrismStorage.sessionToken else {
+        if let session = PrismStorage.sessionToken {
+            PrismStorage.staleSessions.append(session)
+            PrismStorage.sessionToken = nil
+        }
+        guard !PrismStorage.staleSessions.isEmpty else {
             if let serverError { throw serverError }
             return
         }
-        let token = try await accessToken()
-        let body = try JSONSerialization.data(withJSONObject: ["token": session])
-        let (data, status) = try await send("users/@me/headless-sessions/delete", method: "POST",
-                                            token: token, body: body)
-        // 400 and 404 mean it is already gone.
-        guard (200...299).contains(status) || status == 400 || status == 404 else { throw failure(status, data) }
+        try await deleteStale(token: try await accessToken(), reporting: true)
         PrismStorage.log("Cleared")
-        guard generation == PrismStorage.generation else { return }
-        PrismStorage.sessionToken = nil
         PrismStorage.markSynced()
         if let serverError { throw serverError }
     }
 
-    private func deleteQuietly(_ session: String, token: String) async {
-        guard let body = try? JSONSerialization.data(withJSONObject: ["token": session]) else { return }
-        _ = try? await send("users/@me/headless-sessions/delete", method: "POST", token: token, body: body)
+    /// The large image with the iOS icon options applied. Only iOS statuses have them.
+    private static func styledIcon(_ config: PresenceConfig) async -> String {
+        let raw = config.largeImage
+        guard config.platform == "ios" else { return raw }
+        let rounded = config.roundIcon ?? PrismStorage.roundIcons
+        #if canImport(UIKit)
+        if PrismStorage.darkIcons, let dark = await IconStyler.dark(raw, rounded: rounded) { return dark }
+        #endif
+        return rounded ? await IconShape.rounded(raw) : raw
+    }
+
+    // MARK: Images
+
+    struct UploadFailed: LocalizedError {
+        let status: Int
+        var errorDescription: String? {
+            status == 413 ? "That picture is too large." : "Couldn't upload the picture (server HTTP \(status))."
+        }
+    }
+
+    /// Stores a picture on the Prism server, because Discord can only show web links.
+    func upload(_ image: Data, type: String, kind: String) async throws -> String {
+        struct Reply: Decodable { let path: String }
+        var request = URLRequest(url: URL(string: "\(StayOnline.server)/img?kind=\(kind)")!)
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        request.httpBody = image
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
+            throw UploadFailed(status: status)
+        }
+        return StayOnline.server + reply.path
+    }
+
+    private func deleteStale(token: String) async {
+        try? await deleteStale(token: token, reporting: false)
+    }
+
+    /// Deletes every replaced session. One that fails stays listed for next time.
+    private func deleteStale(token: String, reporting: Bool) async throws {
+        var failed: Error?
+        for session in PrismStorage.staleSessions {
+            do {
+                let body = try JSONSerialization.data(withJSONObject: ["token": session])
+                let (data, status) = try await send("users/@me/headless-sessions/delete", method: "POST",
+                                                    token: token, body: body)
+                // 400 and 404 mean it is already gone.
+                guard (200...299).contains(status) || status == 400 || status == 404 else { throw failure(status, data) }
+                PrismStorage.staleSessions.removeAll { $0 == session }
+            } catch {
+                failed = error
+            }
+        }
+        if reporting, let failed { throw failed }
     }
 
     private func postSession(_ activity: DiscordActivity, session: String?, token: String) async throws -> (Data, Int) {

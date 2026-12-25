@@ -24,8 +24,9 @@ private struct Recipe: Identifiable {
             "Add Clear Discord Presence, then set Only If Showing to Shortcut Input.",
             "Leaving the app to check Discord also counts as closing it. Skip this automation if you want the status to stay."
         ]),
-        Recipe(id: "alive", title: "3. Keep it past 20 minutes", summary: "Optional.", steps: [
-            "In an automation for another event, such as Charger or Wi-Fi, add Keep Prism Presence Alive.",
+        Recipe(id: "alive", title: "3. Keep it past 20 minutes", summary: "Optional. Stay online is the better way.", steps: [
+            "Better option: on the Presence tab, set Stay online to how long you want. The Prism server then keeps your status going, with no extra automation.",
+            "Without Stay online: in an automation for another event, such as Charger or Wi-Fi, add Keep Prism Presence Alive.",
             "Don't put it before Set Status to App, which already renews."
         ]),
         Recipe(id: "custom", title: "4. Custom text for an app", summary: "No extra automation needed.", steps: [

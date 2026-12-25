@@ -37,6 +37,12 @@ enum PrismStorage {
         set { defaults.set(newValue, forKey: session) }
     }
 
+    /// Sessions Prism has replaced, kept until Discord confirms they are gone.
+    static var staleSessions: [String] {
+        get { defaults.stringArray(forKey: "prism.discord.staleSessions") ?? [] }
+        set { defaults.set(Array(newValue.suffix(10)), forKey: "prism.discord.staleSessions") }
+    }
+
     static var profile: DiscordProfile? {
         get { defaults.data(forKey: profileKey).flatMap { try? JSONDecoder().decode(DiscordProfile.self, from: $0) } }
         set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: profileKey) }
@@ -171,6 +177,43 @@ enum PrismStorage {
             .map(\.config).prefix(10))
     }
 
+    static var darkIcons: Bool {
+        get { defaults.bool(forKey: "prism.darkIcons") }
+        set { defaults.set(newValue, forKey: "prism.darkIcons") }
+    }
+
+    /// "adaptive", "light" or "dark".
+    static var iconStyle: String {
+        get { defaults.string(forKey: "prism.iconStyle") ?? "adaptive" }
+        set { defaults.set(newValue, forKey: "prism.iconStyle") }
+    }
+
+    /// What was showing before the current status.
+    static var previous: PresenceConfig? {
+        get { defaults.data(forKey: "prism.previous").flatMap { try? JSONDecoder().decode(PresenceConfig.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "prism.previous") }
+    }
+
+    // MARK: Recently picked
+
+    static var recentApps: [AppInfo] {
+        defaults.data(forKey: "prism.recent.apps").flatMap { try? JSONDecoder().decode([AppInfo].self, from: $0) } ?? []
+    }
+
+    static var recentGames: [Game] {
+        defaults.data(forKey: "prism.recent.games").flatMap { try? JSONDecoder().decode([Game].self, from: $0) } ?? []
+    }
+
+    static func remember(_ app: AppInfo) {
+        let list = [app] + recentApps.filter { $0.id != app.id }
+        defaults.set(try? JSONEncoder().encode(Array(list.prefix(8))), forKey: "prism.recent.apps")
+    }
+
+    static func remember(_ game: Game) {
+        let list = [game] + recentGames.filter { $0.id != game.id }
+        defaults.set(try? JSONEncoder().encode(Array(list.prefix(8))), forKey: "prism.recent.games")
+    }
+
     static var roundIcons: Bool {
         get { defaults.bool(forKey: "prism.roundIcons") }
         set { defaults.set(newValue, forKey: "prism.roundIcons") }
@@ -228,8 +271,10 @@ enum PrismStorage {
     static func signOut() {
         tokens = nil
         sessionToken = nil
+        staleSessions = []
         profile = nil
         published = nil
+        previous = nil
         stayUntil = nil
         pending = nil
         syncIssue = nil
@@ -243,7 +288,8 @@ enum PrismStorage {
 
     static func loadConfig() -> PresenceConfig {
         if let data = defaults.data(forKey: config),
-           let decoded = try? JSONDecoder().decode(PresenceConfig.self, from: data) {
+           var decoded = try? JSONDecoder().decode(PresenceConfig.self, from: data) {
+            Device.localize(&decoded)
             return decoded
         }
         return legacyConfig()
@@ -278,7 +324,9 @@ enum PrismStorage {
             savePresets(starters)
             return starters
         }
-        return (try? JSONDecoder().decode([PresencePreset].self, from: data)) ?? []
+        var saved = (try? JSONDecoder().decode([PresencePreset].self, from: data)) ?? []
+        for index in saved.indices { Device.localize(&saved[index].config) }
+        return saved
     }
 
     static func savePresets(_ value: [PresencePreset]) {

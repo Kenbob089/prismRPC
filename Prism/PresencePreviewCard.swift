@@ -6,6 +6,14 @@ struct PresencePreviewCard: View {
     @Environment(DiscordSyncService.self) var syncService
     @State var previewStart = Date()
     @AppStorage("prism.roundIcons") var roundIcons = false
+    @AppStorage("prism.darkIcons") var darkIcons = false
+    @AppStorage("prism.iconStyle") var iconStyle = "adaptive"
+
+    private var showsDarkIcon: Bool {
+        guard darkIcons, config.platform == "ios", IconShape.isAppIcon(config.largeImage) else { return false }
+        return iconStyle == "dark"
+            || (iconStyle == "adaptive" && UIScreen.main.traitCollection.userInterfaceStyle == .dark)
+    }
 
     private static let surface = Color(hex: "#111214")
     private static let card = Color(hex: "#232428")
@@ -125,6 +133,7 @@ struct PresencePreviewCard: View {
     private var header: String {
         switch config.activityType {
         case .playing: return "Playing"
+        case .streaming: return "Streaming"
         case .listening: return "Listening to \(name)"
         case .watching: return "Watching \(name)"
         case .competing: return "Competing in \(name)"
@@ -181,6 +190,7 @@ struct PresencePreviewCard: View {
     private var timerIcon: String {
         switch config.activityType {
         case .playing: return "gamecontroller.fill"
+        case .streaming: return "dot.radiowaves.left.and.right"
         case .listening: return "music.note"
         case .watching: return "tv.fill"
         case .competing: return "trophy.fill"
@@ -194,8 +204,8 @@ struct PresencePreviewCard: View {
 
     private var artwork: some View {
         PresenceArtwork(raw: config.largeImage, side: 72,
-                        radius: roundIcons && IconShape.isAppIcon(config.largeImage) ? 16 : 8,
-                        fallback: "gamecontroller.fill")
+                        radius: config.platform == "ios" && roundIcons && IconShape.isAppIcon(config.largeImage) ? 16 : 8,
+                        fallback: "gamecontroller.fill", dark: showsDarkIcon)
             .overlay(alignment: .bottomTrailing) {
                 if !config.smallImage.trimmed.isEmpty {
                     PresenceArtwork(raw: config.smallImage, side: 26, radius: 13, fallback: "circle.fill")
@@ -211,21 +221,25 @@ struct PresenceArtwork: View {
     let side: CGFloat
     let radius: CGFloat
     let fallback: String
+    var dark = false
+    @State var image: UIImage?
+    @State var failed = false
+
+    private var url: URL? {
+        if case .secureURL(let url) = ImageReference(raw) { return url }
+        return nil
+    }
 
     var body: some View {
         Group {
-            if case .secureURL(let url) = ImageReference(raw) {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    case .failure:
-                        placeholder("exclamationmark.triangle")
-                    default:
-                        ProgressView()
-                    }
+            if url != nil {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if failed {
+                    placeholder(fallback)
+                } else {
+                    ProgressView()
                 }
-                .id(url)
             } else {
                 placeholder(ImageReference(raw) == .assetKey ? "shippingbox.fill" : fallback)
             }
@@ -233,6 +247,16 @@ struct PresenceArtwork: View {
         .frame(width: side, height: side)
         .background(Color(uiColor: .systemGray4))
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        // Runs again whenever the row reappears, so an interrupted load is retried.
+        .task(id: "\(raw)|\(dark)") {
+            guard let url else { return }
+            image = nil
+            failed = false
+            let loaded = await ImageLoader.load(url, dark: dark)
+            guard !Task.isCancelled else { return }
+            image = loaded
+            failed = loaded == nil
+        }
     }
 
     private func placeholder(_ icon: String) -> some View {

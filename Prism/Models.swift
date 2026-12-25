@@ -4,6 +4,7 @@ import Foundation
 
 enum PrismActivityType: String, CaseIterable, Identifiable, Codable {
     case playing = "Playing"
+    case streaming = "Streaming"
     case listening = "Listening"
     case watching = "Watching"
     case competing = "Competing"
@@ -67,10 +68,14 @@ struct PresenceConfig: Codable, Equatable {
     var platform = "ios"
     /// Set when the status is one of Discord's own games.
     var applicationID = ""
+    /// A Twitch or YouTube link, for the Streaming type.
+    var streamURL = ""
+    /// Set by a shortcut to override the app's rounded icon setting for one status.
+    var roundIcon: Bool?
 
     static let platforms: [(id: String, label: String)] = [
         ("ios", "iOS"), ("android", "Android"), ("desktop", "Desktop"), ("ps5", "PlayStation 5"),
-        ("ps4", "PlayStation 4"), ("xbox", "Xbox"), ("samsung", "Samsung TV"), ("meta_quest", "Meta Quest")
+        ("ps4", "PlayStation 4"), ("xbox", "Xbox"), ("meta_quest", "Meta Quest"), ("embedded", "Embedded")
     ]
 
     static let maxButtons = 2
@@ -108,10 +113,14 @@ struct PresenceConfig: Codable, Equatable {
         buttons = value(.buttons, [])
         platform = value(.platform, "ios")
         applicationID = value(.applicationID, "")
+        streamURL = value(.streamURL, "")
+        roundIcon = (try? c.decodeIfPresent(Bool.self, forKey: .roundIcon)) ?? nil
         normalize()
     }
 
     mutating func normalize() {
+        // Discord refuses platforms it doesn't know, such as the old Samsung TV choice.
+        if !Self.platforms.contains(where: { $0.id == platform }) { platform = "ios" }
         countdownSeconds = min(max(countdownSeconds, 1), Self.maxCountdown)
         partyMax = min(max(partyMax, 1), 999)
         partyCurrent = min(max(partyCurrent, 1), partyMax)
@@ -150,6 +159,13 @@ struct PresenceConfig: Codable, Equatable {
         timerStartedAt = timerMode == .off ? nil : now
     }
 
+    /// The same status, ignoring its timer.
+    func isSameStatus(as other: PresenceConfig) -> Bool {
+        title == other.title && details == other.details && state == other.state
+            && activityType == other.activityType && largeImage == other.largeImage
+            && applicationID == other.applicationID && platform == other.platform
+    }
+
     /// "Clear presence" produces this state.
     var isIdle: Bool {
         title == "Prism" && state == "Idle" && details.trimmed.isEmpty
@@ -177,9 +193,9 @@ struct PresencePreset: Identifiable, Codable, Equatable {
             return PresencePreset(name: name, icon: icon, colorHex: color, config: config)
         }
         return [
-            make("Spotify", "music.note", "#1DB954", .listening, "Listening to music", "On iPhone", .elapsed),
-            make("YouTube", "play.rectangle.fill", "#FF3B30", .watching, "Watching videos", "On iPhone", .elapsed),
-            make("Safari", "safari.fill", "#0A84FF", .playing, "Browsing the web", "On iPhone", .elapsed),
+            make("Spotify", "music.note", "#1DB954", .listening, "Listening to music", Device.onText, .elapsed),
+            make("YouTube", "play.rectangle.fill", "#FF3B30", .watching, "Watching videos", Device.onText, .elapsed),
+            make("Safari", "safari.fill", "#0A84FF", .playing, "Browsing the web", Device.onText, .elapsed),
             make("Gaming", "gamecontroller.fill", "#AF52DE", .playing, "In a game", "Mobile", .elapsed),
             make("Idle", "moon.zzz.fill", "#8E8E93", .playing, "", "Idle", .off)
         ]
@@ -216,4 +232,23 @@ enum ImageReference: Equatable {
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     var nilIfBlank: String? { trimmed.isEmpty ? nil : trimmed }
+}
+
+/// Which kind of device this is, for wording such as "On iPad".
+enum Device {
+    static let isPad: Bool = {
+        var info = utsname()
+        uname(&info)
+        let machine = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return machine.hasPrefix("iPad")
+    }()
+
+    static var onText: String { isPad ? "On iPad" : "On iPhone" }
+
+    /// Statuses saved with the iPhone wording are corrected on an iPad.
+    static func localize(_ config: inout PresenceConfig) {
+        guard isPad else { return }
+        if config.details == "On iPhone" { config.details = onText }
+        if config.state == "On iPhone" { config.state = onText }
+    }
 }

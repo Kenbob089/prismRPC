@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The full set of RPC controls, shared by the Presence tab and the preset editor.
@@ -37,7 +38,8 @@ struct PresenceEditor: View {
             .buttonStyle(.plain)
             .sheet(isPresented: $searchingGames) {
                 GameSearchSheet { game in
-                    config = GameCatalog.config(for: game, platform: config.platform)
+                    // Switch to the device the game is played on.
+                    config = GameCatalog.config(for: game, platform: game.platform ?? config.platform)
                     onAppPicked?()
                 }
                 .prismAppearance()
@@ -58,6 +60,16 @@ struct PresenceEditor: View {
                 }
             }
             .pickerStyle(.segmented)
+            if config.activityType == .streaming {
+                TextField("Twitch or YouTube link", text: $config.streamURL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .prismField()
+                Text("Discord only shows the streaming badge for a Twitch or YouTube link.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             TextField("Details", text: $config.details).prismField()
             TextField("State", text: $config.state).prismField()
             HStack {
@@ -76,6 +88,7 @@ struct PresenceEditor: View {
                 var next = AppStatus.config(named: app.shortName, found: app, preset: preset,
                                             useRich: PrismStorage.richApps)
                 next.platform = config.platform
+                PrismStorage.remember(app)
                 config = next
                 onAppPicked?()
             }
@@ -208,6 +221,10 @@ struct ImageField: View {
     @Binding var value: String
     @Binding var tooltip: String
 
+    @State var picked: PhotosPickerItem?
+    @State var uploading = false
+    @State var failure: String?
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             PresenceArtwork(raw: value, side: 52, radius: 12, fallback: "photo")
@@ -218,8 +235,39 @@ struct ImageField: View {
                     .autocorrectionDisabled()
                     .prismField()
                 status
+                PhotosPicker(selection: $picked, matching: .images) {
+                    Label(uploading ? "Uploading..." : "Upload from device", systemImage: "square.and.arrow.up")
+                        .font(.subheadline)
+                }
+                .disabled(uploading)
+                .onChange(of: picked) { _, item in
+                    guard let item else { return }
+                    Task { await upload(item) }
+                }
+                if let failure {
+                    Text(failure).font(.caption).foregroundStyle(.red)
+                }
                 TextField("Tooltip", text: $tooltip).prismField()
             }
+        }
+    }
+
+    private func upload(_ item: PhotosPickerItem) async {
+        uploading = true
+        failure = nil
+        defer {
+            uploading = false
+            picked = nil
+        }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let jpeg = IconStyler.square(data) else {
+                failure = "Couldn't read that picture."
+                return
+            }
+            value = try await DiscordAPI.shared.upload(jpeg, type: "image/jpeg", kind: "user")
+        } catch {
+            failure = error.localizedDescription
         }
     }
 

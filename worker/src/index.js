@@ -6,9 +6,13 @@ import { CORNERS } from "./corners.js";
 const CLIENT_ID = "1585052465496195116";
 const RENEW_MS = 12 * 60 * 1000; // sessions last 20 minutes, leaving room to retry
 const RETRY_MS = 2 * 60 * 1000;
+const LAPSE_MS = 19 * 60 * 1000; // a session left this long may have expired by itself
+const AUTH_MS = 10 * 60 * 1000;
 const MAX_STAY_S = 7 * 24 * 60 * 60;
 const MAX_BODY = 32 * 1024;
 const MAX_ROTATION = 10;
+const MAX_IMAGE = 400 * 1024;
+const KEEP = { user: 50, icon: 100 }; // pictures kept per person
 
 const api = (env) => env.DISCORD_API || "https://discord.com/api/v10";
 
@@ -56,11 +60,21 @@ function nextAlarm(record) {
 
 export class StayOnline extends DurableObject {
   async start(next) {
-    const record = { ...next, startedAt: Date.now(), rev: crypto.randomUUID() };
+    const now = Date.now();
+    const old = await this.ctx.storage.get("record");
+    const same = old?.session === next.session;
+    const record = {
+      ...next,
+      startedAt: now,
+      postedAt: now,
+      createdAt: same ? old.createdAt ?? now : now,
+      extends: same ? old.extends ?? false : old?.extends ?? false,
+      rev: crypto.randomUUID(),
+    };
     await this.ctx.storage.put("record", record);
     await this.ctx.storage.setAlarm(nextAlarm(record));
-    // Never delete an earlier session here: it could be the status that was just
-    // set under a new token. Anything left over lapses within 20 minutes.
+    // A different session from before is an old status: take it down.
+    if (old && !same) await endSession(this.env, next.token, old.session);
   }
 
   async stop(token, keepStatus) {
@@ -93,11 +107,20 @@ export class StayOnline extends DurableObject {
         ...(session ? { token: session } : {}),
       });
 
+    // Prism deletes this session when its status is replaced or cleared. So if it
+    // is gone while it can't have expired, that was deliberate: don't bring it back.
+    // Until an update has been seen to extend a session's life, one past its first
+    // 19 minutes might also simply have expired.
+    const now = Date.now();
+    const lapsed = !record.session || now - record.postedAt >= LAPSE_MS ||
+      (!record.extends && now - record.createdAt >= LAPSE_MS);
+
     let res, reply;
-    let created = false;
+    let created = !record.session;
     try {
       res = await post(record.session);
-      if (res.status === 400 || res.status === 404) {
+      if (record.session && (res.status === 400 || res.status === 404)) {
+        if (!lapsed) return await this.drop(record);
         created = true;
         res = await post(null);
       }
@@ -112,7 +135,7 @@ export class StayOnline extends DurableObject {
     if (!current || current.rev !== record.rev) {
       // Remove what we posted if it would linger: the status was cleared, or we
       // had to open a new session for what is now an old status.
-      if (reply && (!current || (created && reply.token !== current.session))) {
+      if (reply && (!current || reply.token !== current.session)) {
         await endSession(this.env, record.token, reply.token);
       }
       if (current) await this.ctx.storage.setAlarm(Date.now()); // re-send the newer status
@@ -120,9 +143,19 @@ export class StayOnline extends DurableObject {
     }
 
     if (reply) {
-      if (reply.token !== record.session) {
-        await this.ctx.storage.put("record", { ...record, session: reply.token });
+      // Discord may answer a deleted session by quietly opening another.
+      if (!created && reply.token !== record.session && !lapsed) {
+        await endSession(this.env, record.token, reply.token);
+        return await this.wipe();
       }
+      const renewed = reply.token === record.session;
+      await this.ctx.storage.put("record", {
+        ...record,
+        session: reply.token,
+        postedAt: now,
+        createdAt: renewed ? record.createdAt : now,
+        extends: record.extends || (renewed && now - record.createdAt >= LAPSE_MS),
+      });
       await this.ctx.storage.setAlarm(nextAlarm(record));
     } else if (res.status === 429 || res.status >= 500) {
       const wait = Number(res.headers.get("Retry-After")) * 1000 || 0;
@@ -131,18 +164,94 @@ export class StayOnline extends DurableObject {
       await this.wipe(); // token revoked or activity refused: nothing left to do
     }
   }
+
+  // Forgets a status, unless a newer one arrived in the meantime.
+  async drop(record) {
+    const current = await this.ctx.storage.get("record");
+    if (current?.rev === record.rev) await this.wipe();
+  }
+
+  // Who a token belongs to, so Discord isn't asked on every request. Shared
+  // servers are easily rate limited, and a missed "stop" leaves an old status up.
+  async recall() {
+    const known = await this.ctx.storage.get("auth");
+    return known && known.checked + AUTH_MS > Date.now() ? known : null;
+  }
+
+  async remember(userId, expires) {
+    await this.ctx.storage.put("auth", { userId, expires, checked: Date.now() });
+  }
+}
+
+// Discord can only show pictures that have a web link, so this stores the ones
+// people upload (and the dark app icons their device makes). One object per person.
+export class ImageStore extends DurableObject {
+  async put(kind, id, type, bytes) {
+    await this.ctx.storage.put(`${kind}:${id}`, { type, bytes, at: Date.now() });
+    const all = await this.ctx.storage.list({ prefix: `${kind}:` });
+    const extra = [...all].sort((a, b) => b[1].at - a[1].at).slice(KEEP[kind]).map(([key]) => key);
+    if (extra.length) await this.ctx.storage.delete(extra);
+  }
+
+  async get(kind, id) {
+    return (await this.ctx.storage.get(`${kind}:${id}`)) ?? null;
+  }
+}
+
+const hex = async (data) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))]
+    .slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+
+const isPng = (b) => [0x89, 0x50, 0x4e, 0x47].every((v, i) => b[i] === v);
+const isJpeg = (b) => [0xff, 0xd8, 0xff].every((v, i) => b[i] === v);
+
+// Links name a hash of the user's ID, never the ID itself.
+async function serveImage(path, env) {
+  const match = /^\/img\/([0-9a-f]{32})\/(user|icon)\/([0-9a-f]{32})\.(png|jpg)$/.exec(path);
+  if (!match) return json({ error: "not_found" }, 404);
+  const [, owner, kind, id] = match;
+  const image = await env.UPLOADS.get(env.UPLOADS.idFromName(owner)).get(kind, id);
+  if (!image) return json({ error: "not_found" }, 404);
+  return new Response(image.bytes, {
+    headers: {
+      "Content-Type": image.type,
+      "Cache-Control": "public, max-age=86400",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+async function storeImage(request, url, env, userId) {
+  const kind = url.searchParams.get("kind") === "icon" ? "icon" : "user";
+  if (Number(request.headers.get("Content-Length")) > MAX_IMAGE) return json({ error: "too_large" }, 413);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > MAX_IMAGE) return json({ error: "too_large" }, 413);
+  const head = new Uint8Array(bytes.slice(0, 4));
+  const type = isPng(head) ? "image/png" : isJpeg(head) ? "image/jpeg" : null;
+  if (!type) return json({ error: "not_an_image" }, 415);
+  const owner = await hex(new TextEncoder().encode(`prism:${userId}`));
+  const id = await hex(bytes);
+  await env.UPLOADS.get(env.UPLOADS.idFromName(owner)).put(kind, id, type, bytes);
+  return json({ path: `/img/${owner}/${kind}/${id}.${type === "image/png" ? "png" : "jpg"}` });
 }
 
 // Accepts only Discord tokens that were issued to Prism.
 async function authenticate(request, env) {
   const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("Authorization") || "");
   if (!match) return { error: json({ error: "missing_token" }, 401) };
-  const res = await discord(env, "/oauth2/@me", match[1]);
+  const token = match[1];
+  // Stored under a hash of the token, never the token itself.
+  const cache = env.STAY.get(env.STAY.idFromName(`auth:${await hex(new TextEncoder().encode(token))}`));
+  const known = await cache.recall();
+  if (known) return { token, userId: known.userId, expires: known.expires };
+  const res = await discord(env, "/oauth2/@me", token);
   if (res.status === 401) return { error: json({ error: "invalid_token" }, 401) };
   if (!res.ok) return { error: json({ error: "discord_unavailable" }, res.status === 429 ? 429 : 502) };
   const info = await res.json();
   if (info.application?.id !== CLIENT_ID || !info.user?.id) return { error: json({ error: "wrong_app" }, 403) };
-  return { token: match[1], userId: info.user.id, expires: Date.parse(info.expires) / 1000 };
+  const expires = Date.parse(info.expires) / 1000;
+  await cache.remember(info.user.id, expires);
+  return { token, userId: info.user.id, expires };
 }
 
 // Discord can't round an image, so hand it an App Store icon with the corners cut.
@@ -177,6 +286,13 @@ export default {
     try {
       if (route === "GET /") return json({ status: "ok", service: "prism-bridge", stayOnline: true });
       if (request.method === "GET" && url.pathname.startsWith("/icon/")) return await roundedIcon(url.pathname, env);
+      if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/img/")) {
+        return await serveImage(url.pathname, env);
+      }
+      if (url.pathname === "/img" && request.method === "PUT") {
+        const who = await authenticate(request, env);
+        return who.error ?? (await storeImage(request, url, env, who.userId));
+      }
       if (url.pathname !== "/stay") return json({ error: "not_found" }, 404);
 
       const auth = await authenticate(request, env);
