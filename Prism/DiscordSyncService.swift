@@ -235,7 +235,6 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     func activate(_ preset: PresencePreset) {
         var next = preset.config
         next.restartTimer()
-        PrismStorage.remember(app)
         config = next
         Task { await sync() }
     }
@@ -281,6 +280,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
     /// Puts an app picked from search on the profile.
     func show(_ app: AppInfo) {
+        PrismStorage.remember(app)
         var next = AppStatus.config(named: app.shortName, found: app,
                                     preset: PrismStorage.preset(named: app.shortName),
                                     useRich: PrismStorage.richApps)
