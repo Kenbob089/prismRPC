@@ -66,16 +66,16 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "photo.on.rectangle", title: "Your own pictures",
-                              text: "Upload an image from your device.")
-                    SplashRow(icon: "moon.fill", title: "Dark app icons",
-                              text: "Adaptive, light or dark, next to rounded corners.")
-                    SplashRow(icon: "gamecontroller.fill", title: "Better game search",
-                              text: "Recents, suggestions, more icons and the right platform.")
+                    SplashRow(icon: "bolt.horizontal.fill", title: "Stay online, fixed",
+                              text: "It no longer takes your status down at the first renewal.")
+                    SplashRow(icon: "person.2.fill", title: "Party size",
+                              text: "No more Discord errors when you set one.")
                     SplashRow(icon: "dot.radiowaves.left.and.right", title: "Streaming",
-                              text: "A new activity type, with your stream link.")
-                    SplashRow(icon: "arrow.uturn.backward", title: "Restore previous",
-                              text: "Bring back your last status from the ... menu.")
+                              text: "Paste a Twitch or YouTube link and Prism fills in the rest.")
+                    SplashRow(icon: "rectangle.inset.filled", title: "Closer preview",
+                              text: "Console names, logos and Discord's layout.")
+                    SplashRow(icon: "photo.on.rectangle", title: "Uploads and icons",
+                              text: "Up to 5 MB, and dark icons are more reliable.")
                 }
                 .padding(24)
             }

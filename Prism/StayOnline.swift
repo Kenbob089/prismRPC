@@ -41,6 +41,26 @@ enum StayOnline {
         let granted = (try? JSONDecoder().decode(Reply.self, from: data))?.until ?? until
         PrismStorage.stayUntil = Date(timeIntervalSince1970: TimeInterval(granted))
         PrismStorage.serverRotating = rotates
+        PrismStorage.log("Stay online until \(PrismStorage.stayUntil?.formatted(date: .abbreviated, time: .shortened) ?? "?")")
+    }
+
+    static func report(token: String) async -> [String] {
+        struct Event: Decodable {
+            let at: Double
+            let text: String
+        }
+        struct Reply: Decodable {
+            let active: Bool
+            let until: Double?
+            let events: [Event]
+        }
+        guard let data = try? await send("stay", method: "GET", token: token),
+              let reply = try? JSONDecoder().decode(Reply.self, from: data) else { return [] }
+        func time(_ seconds: Double) -> String {
+            Date(timeIntervalSince1970: seconds).formatted(date: .abbreviated, time: .shortened)
+        }
+        let now = reply.active ? "Keeping a status until \(time(reply.until ?? 0))" : "Not keeping a status"
+        return [now] + reply.events.reversed().map { "\(time($0.at / 1000))  \($0.text)" }
     }
 
     /// `keepStatus` leaves the current status up to lapse on its own.

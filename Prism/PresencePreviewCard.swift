@@ -16,7 +16,7 @@ struct PresencePreviewCard: View {
     }
 
     private static let surface = Color(hex: "#111214")
-    private static let card = Color(hex: "#232428")
+    private static let card = Color(hex: "#1E1F22")
     private static let control = Color(hex: "#3A3C43")
     private static let muted = Color(hex: "#B5BAC1")
     private static let live = Color(hex: "#23A55A")
@@ -68,23 +68,26 @@ struct PresencePreviewCard: View {
     }
 
     private var activityCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 6) {
                 Text(header)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Self.muted)
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
                     .lineLimit(1)
-                Spacer()
-                Image(systemName: "ellipsis")
-                    .font(.caption)
-                    .foregroundStyle(Self.muted)
+                if let symbol = platformSymbol {
+                    Image(systemName: symbol)
+                        .font(.footnote)
+                        .foregroundStyle(Self.muted)
+                        .accessibilityHidden(true)
+                }
+                Spacer(minLength: 0)
             }
 
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 14) {
                 artwork
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(headline)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     if !secondLine.isEmpty {
@@ -95,7 +98,7 @@ struct PresencePreviewCard: View {
                     }
                     if config.timerMode != .off {
                         timer
-                            .padding(.top, 6)
+                            .padding(.top, 4)
                     }
                 }
                 Spacer(minLength: 0)
@@ -115,8 +118,12 @@ struct PresencePreviewCard: View {
                 }
             }
         }
-        .padding(12)
-        .background(Self.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(16)
+        .background(Self.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+        )
     }
 
     private func line(_ text: String) -> some View {
@@ -130,10 +137,34 @@ struct PresencePreviewCard: View {
         config.title.trimmed.isEmpty ? "Prism" : config.title
     }
 
+    /// Consoles and headsets are named on Discord's card; phones and computers aren't.
+    private var platformName: String? {
+        switch config.platform {
+        case "xbox": return "Xbox"
+        case "ps5": return "PS5"
+        case "ps4": return "PS4"
+        case "meta_quest": return "Meta Quest"
+        default: return nil
+        }
+    }
+
+    // Apple's own symbols for these devices.
+    private var platformSymbol: String? {
+        switch config.platform {
+        case "xbox": return "xbox.logo"
+        case "ps5", "ps4": return "playstation.logo"
+        case "meta_quest": return "visionpro"
+        default: return nil
+        }
+    }
+
     private var header: String {
         switch config.activityType {
-        case .playing: return "Playing"
-        case .streaming: return "Streaming"
+        case .playing: return platformName.map { "Playing on \($0)" } ?? "Playing"
+        case .streaming:
+            if case .twitch = StreamLink.source(config.streamURL) { return "Streaming on Twitch" }
+            if case .youtube = StreamLink.source(config.streamURL) { return "Streaming on YouTube" }
+            return "Streaming"
         case .listening: return "Listening to \(name)"
         case .watching: return "Watching \(name)"
         case .competing: return "Competing in \(name)"
@@ -180,9 +211,9 @@ struct PresencePreviewCard: View {
         } else {
             let text = config.timerMode == .countdown
                 ? "\(Self.clock(max(0, total - passed))) left"
-                : "\(Self.clock(passed)) elapsed"
+                : Self.clock(passed)
             Label(text, systemImage: timerIcon)
-                .font(.caption.monospacedDigit().weight(.medium))
+                .font(.subheadline.monospacedDigit().weight(.semibold))
                 .foregroundStyle(Self.live)
         }
     }
@@ -199,12 +230,12 @@ struct PresencePreviewCard: View {
 
     static func clock(_ seconds: Int) -> String {
         let h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
     private var artwork: some View {
         PresenceArtwork(raw: config.largeImage, side: 72,
-                        radius: config.platform == "ios" && roundIcons && IconShape.isAppIcon(config.largeImage) ? 16 : 8,
+                        radius: config.platform == "ios" && (config.roundIcon ?? roundIcons) && IconShape.isAppIcon(config.largeImage) ? 16 : 8,
                         fallback: "gamecontroller.fill", dark: showsDarkIcon)
             .overlay(alignment: .bottomTrailing) {
                 if !config.smallImage.trimmed.isEmpty {

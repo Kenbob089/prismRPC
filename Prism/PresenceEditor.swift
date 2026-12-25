@@ -9,6 +9,7 @@ struct PresenceEditor: View {
     var usesPresets = true
     @State var searchingGames = false
     @State var searching = false
+    @FocusState var editingLink: Bool
 
     var body: some View {
         activityCard
@@ -65,8 +66,19 @@ struct PresenceEditor: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .focused($editingLink)
                     .prismField()
-                Text("Discord only shows the streaming badge for a Twitch or YouTube link.")
+                    // Fill in the rest shortly after the link stops changing.
+                    .task(id: config.streamURL) {
+                        guard editingLink else { return }
+                        try? await Task.sleep(for: .milliseconds(900))
+                        guard !Task.isCancelled else { return }
+                        var filled = config
+                        await StreamLink.fill(&filled, replacing: true)
+                        guard !Task.isCancelled, filled.streamURL == config.streamURL else { return }
+                        config = filled
+                    }
+                Text("Paste a Twitch or YouTube link and Prism fills in the rest, with a Watch button.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -85,9 +97,8 @@ struct PresenceEditor: View {
             AppSearchSheet { app in
                 // Replace every field, just as the Shortcuts action does.
                 let preset = usesPresets ? PrismStorage.preset(named: app.shortName) : nil
-                var next = AppStatus.config(named: app.shortName, found: app, preset: preset,
+                let next = AppStatus.config(named: app.shortName, found: app, preset: preset,
                                             useRich: PrismStorage.richApps)
-                next.platform = config.platform
                 PrismStorage.remember(app)
                 config = next
                 onAppPicked?()
@@ -260,12 +271,19 @@ struct ImageField: View {
             picked = nil
         }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let jpeg = IconStyler.square(data) else {
+            guard let data = try await item.loadTransferable(type: Data.self) else {
                 failure = "Couldn't read that picture."
                 return
             }
-            value = try await DiscordAPI.shared.upload(jpeg, type: "image/jpeg", kind: "user")
+            guard data.count <= IconStyler.maxUpload else {
+                failure = "Pictures must be 5 MB or smaller."
+                return
+            }
+            guard let picture = IconStyler.prepare(data) else {
+                failure = "Couldn't read that picture."
+                return
+            }
+            value = try await DiscordAPI.shared.upload(picture.data, type: picture.type, kind: "user")
         } catch {
             failure = error.localizedDescription
         }

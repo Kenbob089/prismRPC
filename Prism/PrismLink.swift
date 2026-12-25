@@ -40,7 +40,15 @@ enum PrismLink {
         let oldTitle = config.title
         var timerChanged = false
 
-        if let title = first("title", "app"), !title.isEmpty { config.title = title }
+        if let title = first("title", "app"), !title.isEmpty {
+            config.title = title
+            // A different title is no longer the game picked before.
+            if title != oldTitle {
+                if !config.applicationID.isEmpty { config.platform = "ios" }
+                config.applicationID = ""
+                config.sourceApp = nil
+            }
+        }
         if let raw = first("type"), let type = PrismActivityType.matching(raw) { config.activityType = type }
         if let value = first("details") { config.details = value }
         if let value = first("state") { config.state = value }

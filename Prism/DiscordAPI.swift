@@ -60,8 +60,24 @@ struct DiscordActivity: Encodable, Equatable {
         var small_text: String?
     }
     struct Party: Encodable, Equatable {
-        var id: String
-        var size: [Int]
+        let id: String
+        let size: PartySize
+    }
+
+    /// Headless sessions want an object here, not the usual pair of numbers. Its
+    /// key names aren't documented, so both common spellings are sent.
+    struct PartySize: Encodable, Equatable {
+        let current: Int
+        let max: Int
+        let current_size: Int
+        let max_size: Int
+
+        init(_ current: Int, _ max: Int) {
+            self.current = current
+            self.max = max
+            current_size = current
+            max_size = max
+        }
     }
     struct Button: Encodable, Equatable {
         var label: String
@@ -104,7 +120,7 @@ struct DiscordActivity: Encodable, Equatable {
         case .playing: type = 0
         case .streaming:
             type = 1
-            if case .secureURL(let link) = ImageReference(safe.streamURL) { url = link.absoluteString }
+            url = StreamLink.normalized(safe.streamURL)
         case .listening: type = 2
         case .watching: type = 3
         case .competing: type = 5
@@ -125,7 +141,7 @@ struct DiscordActivity: Encodable, Equatable {
         if art.large_image != nil || art.small_image != nil { assets = art }
 
         if safe.partyEnabled {
-            party = Party(id: "prism-party", size: [safe.partyCurrent, safe.partyMax])
+            party = Party(id: "prism-party", size: PartySize(safe.partyCurrent, safe.partyMax))
         }
 
         let links = safe.buttons.filter(\.isValid).prefix(PresenceConfig.maxButtons)
@@ -250,6 +266,7 @@ actor DiscordAPI {
         }
         var sending = config
         Device.localize(&sending)
+        if sending.activityType == .streaming { await StreamLink.fill(&sending, replacing: false) }
         sending.largeImage = await Self.styledIcon(sending)
         let owner = config.applicationID.isEmpty ? Self.clientID : config.applicationID
         var activity = DiscordActivity(sending, applicationID: owner, assetIDs: await assetIDs(for: sending))
@@ -261,10 +278,12 @@ actor DiscordAPI {
         // is re-sending, even if this device doesn't think it holds anything.
         let changed = config != PrismStorage.published
         var serverNote: String?
-        if !renewal || changed || !PrismStorage.serverSwept {
+        // Turning Stay online off also removes what the server was holding.
+        var removed = false
+        if !renewal || changed || !PrismStorage.serverSwept || (minutes == 0 && PrismStorage.stayUntil != nil) {
             let mayHold = minutes > 0 || PrismStorage.stayUntil != nil
             do {
-                try await StayOnline.stop(token: token, keepStatus: false)
+                removed = try await StayOnline.stop(token: token, keepStatus: false)
                 PrismStorage.serverSwept = true
             } catch {
                 if mayHold { serverNote = error.localizedDescription }
@@ -277,7 +296,7 @@ actor DiscordAPI {
         // A new status gets a new session. The old one is deleted afterwards, which
         // also tells the server (if it still has it) that it has been replaced.
         // Only an unchanged, live status is updated in place.
-        var session = !changed && PrismStorage.sessionIsLive ? previous : nil
+        var session = !changed && !removed && PrismStorage.sessionIsLive ? previous : nil
         var note: String?
 
         var (data, status) = try await postSession(activity, session: session, token: token)
@@ -295,26 +314,40 @@ actor DiscordAPI {
             }
         }
         // If Discord refuses part of the status, send the rest rather than nothing.
-        if status == 400, activity.type == 1 {
+        // Its error names the part; if it names none, parts are dropped in turn.
+        func refused(_ field: String) -> Bool {
+            let text = String(decoding: data, as: UTF8.self)
+            let known = ["party", "url", "type", "application_id", "buttons", "assets", "platform"]
+            return text.contains("\"\(field)\"") || !known.contains { text.contains("\"\($0)\"") }
+        }
+        var partyRefused = false
+        if status == 400, activity.party != nil, refused("party") {
+            partyRefused = true
+            PrismStorage.log("Error: Discord refused the party size: \(Self.body(data))")
+            activity.showPartyInState()
+            (data, status) = try await postSession(activity, session: session, token: token)
+        }
+        if status == 400, activity.type == 1, refused("url") || refused("type") {
             PrismStorage.log("Error: Discord refused streaming: \(Self.body(data))")
             activity.type = 0
             activity.url = nil
             note = "Discord wouldn't accept Streaming from Prism, so it shows as Playing."
             (data, status) = try await postSession(activity, session: session, token: token)
         }
-        if status == 400 || status == 403, activity.application_id != Self.clientID {
+        if status == 400 || status == 403, activity.application_id != Self.clientID,
+           status == 403 || refused("application_id") {
             PrismStorage.log("Error: Discord refused the game: \(Self.body(data))")
             activity.application_id = Self.clientID
             note = "Discord wouldn't post as that game, so it shows under Prism with the game's name."
             (data, status) = try await postSession(activity, session: session, token: token)
         }
-        if status == 400, activity.buttons != nil {
+        if status == 400, activity.buttons != nil, refused("buttons") {
             PrismStorage.log("Error: Discord refused: \(Self.body(data))")
             activity.buttons = nil
             note = "Discord didn't accept the button, so the status was sent without it."
             (data, status) = try await postSession(activity, session: session, token: token)
         }
-        if status == 400, activity.assets != nil {
+        if status == 400, activity.assets != nil, refused("assets") {
             PrismStorage.log("Error: Discord refused: \(Self.body(data))")
             activity.assets = nil
             note = "Discord didn't accept the images, so the status was sent without them."
@@ -326,10 +359,27 @@ actor DiscordAPI {
         }
 
         struct Reply: Decodable { let token: String }
-        let current = (try? JSONDecoder().decode(Reply.self, from: data))?.token ?? session
+        var current = (try? JSONDecoder().decode(Reply.self, from: data))?.token ?? session
+        // Discord echoes what it kept. Make up for anything it quietly dropped.
+        let kept = Self.echo(data)
+        if let kept, activity.party != nil,
+           (kept["party"] as? [String: Any])?["size"] == nil {
+            PrismStorage.log("Discord dropped the party size, so it's written into the state")
+            partyRefused = true
+            activity.showPartyInState()
+            let again = try await postSession(activity, session: current, token: token)
+            if (200...299).contains(again.1) {
+                current = (try? JSONDecoder().decode(Reply.self, from: again.0))?.token ?? current
+            }
+        }
+        if let kept, activity.type == 1, (kept["type"] as? Int) != 1 || kept["url"] == nil {
+            PrismStorage.log("Discord changed the streaming status: type \(kept["type"] as? Int ?? -1)")
+        }
         // A newer status finished while this one was still on its way.
         guard generation >= delivered else {
-            if let current, current != PrismStorage.sessionToken { PrismStorage.staleSessions.append(current) }
+            if let current, current != PrismStorage.sessionToken, current != session {
+                PrismStorage.staleSessions.append(current)
+            }
             await deleteStale(token: token)
             return
         }
@@ -344,21 +394,26 @@ actor DiscordAPI {
         PrismStorage.markSynced()
         PrismStorage.log("Sent \(config.title)")
 
-        // Don't leave a replaced session showing beside the new one.
-        if let previous, previous != current { PrismStorage.staleSessions.append(previous) }
+        // Don't leave a replaced session showing beside the new one. One that was
+        // just updated in place is never deleted, even if Discord renamed it.
+        PrismStorage.staleSessions.removeAll { $0 == current || $0 == session }
+        if let previous, previous != current, previous != session { PrismStorage.staleSessions.append(previous) }
         await deleteStale(token: token)
 
         // The status is already on Discord, so a server problem is only a note.
         do {
-            if minutes > 0, let current {
+            if minutes > 0, !config.isIdle, let current {
                 var rotation: [DiscordActivity] = []
                 if PrismStorage.rotationOn {
                     for var item in PrismStorage.rotationItems {
                         item.restartTimer()
                         Device.localize(&item)
+                        if item.activityType == .streaming { await StreamLink.fill(&item, replacing: false) }
                         item.largeImage = await Self.styledIcon(item)
-                        rotation.append(DiscordActivity(item, applicationID: Self.clientID,
-                                                        assetIDs: await assetIDs(for: item)))
+                        let owner = item.applicationID.isEmpty ? Self.clientID : item.applicationID
+                        var turn = DiscordActivity(item, applicationID: owner, assetIDs: await assetIDs(for: item))
+                        if partyRefused { turn.showPartyInState() }
+                        rotation.append(turn)
                     }
                 }
                 try await StayOnline.start(activity, session: current, token: token, minutes: minutes,
@@ -473,7 +528,7 @@ actor DiscordAPI {
         struct Reply: Decodable { let path: String }
         var request = URLRequest(url: URL(string: "\(StayOnline.server)/img?kind=\(kind)")!)
         request.httpMethod = "PUT"
-        request.timeoutInterval = 20
+        request.timeoutInterval = 40
         request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
         request.setValue(type, forHTTPHeaderField: "Content-Type")
         request.httpBody = image
@@ -483,6 +538,18 @@ actor DiscordAPI {
             throw UploadFailed(status: status)
         }
         return StayOnline.server + reply.path
+    }
+
+    /// The activity as Discord stored it, when the reply includes one.
+    private static func echo(_ data: Data) -> [String: Any]? {
+        let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (reply?["activities"] as? [[String: Any]])?.first
+    }
+
+    /// What the Stay online server last did, for the logs screen.
+    func serverReport() async -> [String] {
+        guard PrismStorage.tokens != nil, let token = try? await accessToken() else { return [] }
+        return await StayOnline.report(token: token)
     }
 
     private func deleteStale(token: String) async {
@@ -646,7 +713,22 @@ actor DiscordAPI {
         let icon = await AppCatalog.lookup("YouTube")?.iconURL
         let config = YouTube.config(for: video, watched: watched, appIcon: icon)
         PrismStorage.rememberVideo(config)
+        // Sharing again says where you are now, so an older countdown doesn't apply.
+        PrismStorage.forgetCountdown(config)
         try await commit(config)
         return video
+    }
+}
+
+extension DiscordActivity {
+    /// The fallback for party size: "(2 of 5)" as part of the state line.
+    mutating func showPartyInState() {
+        guard let size = party?.size else { return }
+        let suffix = "(\(size.current) of \(size.max))"
+        // The state line, suffix included, can be 128 long at most.
+        var text = state ?? ""
+        while text.utf16.count + suffix.utf16.count + 1 > 128 { text.removeLast() }
+        state = text.isEmpty ? suffix : "\(text) \(suffix)"
+        party = nil
     }
 }

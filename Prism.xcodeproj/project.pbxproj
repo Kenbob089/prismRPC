@@ -36,6 +36,7 @@
 		A20000040000000000000001 /* PrismShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* PrismShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A10000600000000000000001 /* AppStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000600000000000000001 /* AppStatus.swift */; };
 		A10000700000000000000001 /* DarkIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000700000000000000001 /* DarkIcon.swift */; };
+		A10000720000000000000001 /* StreamLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000720000000000000001 /* StreamLink.swift */; };
 		A10000710000000000000001 /* ImageTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000710000000000000001 /* ImageTools.swift */; };
 		A10000610000000000000001 /* GameCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000610000000000000001 /* GameCatalog.swift */; };
 		A10000620000000000000001 /* GameSearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000620000000000000001 /* GameSearchSheet.swift */; };
@@ -97,6 +98,7 @@
 		B20000020000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10000600000000000000001 /* AppStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStatus.swift; sourceTree = "<group>"; };
 		B10000700000000000000001 /* DarkIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkIcon.swift; sourceTree = "<group>"; };
+		B10000720000000000000001 /* StreamLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamLink.swift; sourceTree = "<group>"; };
 		B10000710000000000000001 /* ImageTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageTools.swift; sourceTree = "<group>"; };
 		B10000610000000000000001 /* GameCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCatalog.swift; sourceTree = "<group>"; };
 		B10000620000000000000001 /* GameSearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameSearchSheet.swift; sourceTree = "<group>"; };
@@ -157,6 +159,7 @@
 				B10000500000000000000001 /* IconShape.swift */,
 				B10000600000000000000001 /* AppStatus.swift */,
 				B10000700000000000000001 /* DarkIcon.swift */,
+				B10000720000000000000001 /* StreamLink.swift */,
 				B10000710000000000000001 /* ImageTools.swift */,
 				B10000610000000000000001 /* GameCatalog.swift */,
 				B10000620000000000000001 /* GameSearchSheet.swift */,
@@ -284,6 +287,7 @@
 				A10000500000000000000001 /* IconShape.swift in Sources */,
 				A10000600000000000000001 /* AppStatus.swift in Sources */,
 				A10000700000000000000001 /* DarkIcon.swift in Sources */,
+				A10000720000000000000001 /* StreamLink.swift in Sources */,
 				A10000710000000000000001 /* ImageTools.swift in Sources */,
 				A10000610000000000000001 /* GameCatalog.swift in Sources */,
 				A10000620000000000000001 /* GameSearchSheet.swift in Sources */,

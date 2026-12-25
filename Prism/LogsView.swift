@@ -3,9 +3,17 @@ import UIKit
 
 struct LogsView: View {
     @State var lines = PrismStorage.activityLog
+    @State var server: [String] = []
 
     var body: some View {
         List {
+            if !server.isEmpty {
+                Section("Stay online server") {
+                    ForEach(Array(server.enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                }
+            }
             if lines.isEmpty {
                 Text("Nothing logged yet.")
             }
@@ -18,13 +26,17 @@ struct LogsView: View {
         }
         .navigationTitle("Logs")
         .toolbar {
-            Button("Copy all") { UIPasteboard.general.string = lines.joined(separator: "\n") }
+            Button("Copy all") { UIPasteboard.general.string = (server + lines).joined(separator: "\n") }
             Button("Erase", role: .destructive) {
                 PrismStorage.clearLog()
                 lines = []
             }
         }
         .onAppear { lines = PrismStorage.activityLog }
-        .refreshable { lines = PrismStorage.activityLog }
+        .refreshable {
+            lines = PrismStorage.activityLog
+            server = await DiscordAPI.shared.serverReport()
+        }
+        .task { server = await DiscordAPI.shared.serverReport() }
     }
 }

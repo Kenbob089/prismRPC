@@ -113,7 +113,7 @@ struct LoadPresetIntent: AppIntent {
                 throw PresetIntentError.missing
             }
             var config = saved.config
-            config.restartTimer()
+            config.continueTimer(from: PrismStorage.showing)
             // Opening YouTube shouldn't replace the video you shared.
             if config.title.lowercased() == "youtube", let video = PrismStorage.currentVideo() {
                 config = video
@@ -331,6 +331,7 @@ struct UpdatePresenceIntent: AppIntent {
             PresenceButton(label: button2Label ?? "", url: button2URL ?? "")
         ].filter { !$0.label.isEmpty || !$0.url.isEmpty }
 
+        if config.activityType == .streaming { await StreamLink.fill(&config, replacing: false) }
         if AppCatalog.needsIcon(config.largeImage, title: appTitle) {
             config.largeImage = await AppCatalog.lookup(appTitle)?.iconURL ?? ""
         }
@@ -372,7 +373,7 @@ struct ClearPresenceIntent: AppIntent {
             return .result(dialog: "Kept the video.")
         }
         if let app, !app.trimmed.isEmpty, let showing = PrismStorage.published,
-           showing.title.lowercased() != app.trimmed.lowercased() {
+           ![showing.title, showing.sourceApp ?? ""].contains(where: { $0.lowercased() == app.trimmed.lowercased() }) {
             PrismStorage.log("Skipped clearing \(app): showing \(showing.title)")
             return .result(dialog: "Kept \(showing.title).")
         }

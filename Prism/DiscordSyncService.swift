@@ -70,7 +70,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         notice = PrismStorage.notice
         shortcutError = PrismStorage.shortcutError
         rotating = PrismStorage.rotationOn
-        if !rotating { rotation?.cancel() }
+        if !rotating { stopLoop() }
         if isConnected {
             statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
         } else {
@@ -188,7 +188,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
             return
         }
         lastError = nil
-        rotation?.cancel()
+        stopLoop()
         first.restartTimer()
         PrismStorage.rotationOn = true
         config = first
@@ -202,22 +202,36 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     }
 
     func stopRotation() {
-        rotation?.cancel()
+        stopLoop()
         PrismStorage.rotationOn = false
         rotating = false
         // Tell the server to stop stepping. It goes back to the first preset.
         if PrismStorage.serverRotating { Task { await resend() } }
     }
 
-    /// Without Stay online, iOS only lets the list advance while Prism is open.
-    private func runRotation() {
+    private func stopLoop() {
         rotation?.cancel()
+        rotation = nil
+    }
+
+    /// Without Stay online, iOS only lets the list advance while Prism is open.
+    /// Calling this again leaves a running loop, and its place in the list, alone.
+    private func runRotation() {
+        guard rotation == nil else { return }
         rotation = Task { [weak self] in
             var index = 0
+            var turn = Date().addingTimeInterval(TimeInterval(PrismStorage.rotationMinutes * 60))
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(PrismStorage.rotationMinutes * 60))
+                // Wake at least every 10 minutes, so a long turn doesn't lapse.
+                try? await Task.sleep(for: .seconds(min(max(turn.timeIntervalSinceNow, 1), 600)))
                 let items = PrismStorage.rotationItems
-                guard !Task.isCancelled, PrismStorage.rotationOn, items.count > 1 else { return }
+                guard !Task.isCancelled else { return }
+                guard PrismStorage.rotationOn, !PrismStorage.serverRotating, items.count > 1 else { break }
+                if Date() < turn {
+                    await self?.resend()
+                    continue
+                }
+                turn = Date().addingTimeInterval(TimeInterval(PrismStorage.rotationMinutes * 60))
                 index += 1
                 var next = items[index % items.count]
                 next.restartTimer()
@@ -229,6 +243,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
                     self?.report(error)
                 }
             }
+            if !Task.isCancelled { self?.rotation = nil }
         }
     }
 
@@ -242,7 +257,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     func clearPresence() {
         PrismStorage.forgetVideo()
         PrismStorage.shortcutError = nil
-        rotation?.cancel()
+        stopLoop()
         PrismStorage.rotationOn = false
         config = .idle
         lastError = nil
@@ -313,6 +328,9 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         var value = preset
         value.name = uniqueName(value.name, excluding: value.id)
         value.config.timerStartedAt = nil
+        // These belong to one shortcut run, not to the preset.
+        value.config.roundIcon = nil
+        value.config.sourceApp = nil
         if let index = presets.firstIndex(where: { $0.id == value.id }) {
             presets[index] = value
         } else {

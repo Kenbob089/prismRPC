@@ -11,7 +11,11 @@ const AUTH_MS = 10 * 60 * 1000;
 const MAX_STAY_S = 7 * 24 * 60 * 60;
 const MAX_BODY = 32 * 1024;
 const MAX_ROTATION = 10;
-const MAX_IMAGE = 400 * 1024;
+const MAX_IMAGE = 5 * 1024 * 1024;
+const MAX_STORED = 1.9 * 1024 * 1024; // a stored value can be 2 MB at most
+const LIFE_MS = 20 * 60 * 1000; // how long Discord keeps a session
+const AFTER_MS = 15 * 1000;
+const EVENTS = 12;
 const KEEP = { user: 50, icon: 100 }; // pictures kept per person
 
 const api = (env) => env.DISCORD_API || "https://discord.com/api/v10";
@@ -47,9 +51,18 @@ function activityNow(record) {
   return { ...activity, timestamps };
 }
 
+// The parts Discord always takes.
+function plain({ name, platform, details, state, timestamps }) {
+  return { name, type: 0, application_id: CLIENT_ID, platform, details, state, timestamps };
+}
+
 // The next renewal, or the next turn of a rotation if that comes first.
 function nextAlarm(record) {
   let at = Math.min(Date.now() + RENEW_MS, record.until * 1000);
+  // Until an update is seen to extend a session's life, also check just after it
+  // would expire, so that if it did the status is back within seconds.
+  const expiry = (record.createdAt ?? 0) + LIFE_MS + AFTER_MS;
+  if (!record.extends && expiry > Date.now()) at = Math.min(at, expiry);
   if (record.rotation) {
     const step = record.interval * 1000;
     const turns = Math.floor((Date.now() - record.startedAt) / step) + 1;
@@ -68,26 +81,42 @@ export class StayOnline extends DurableObject {
       startedAt: now,
       postedAt: now,
       createdAt: same ? old.createdAt ?? now : now,
-      extends: same ? old.extends ?? false : old?.extends ?? false,
+      made: same ? old.made ?? false : false,
+      extends: old?.extends ?? false,
       rev: crypto.randomUUID(),
     };
     await this.ctx.storage.put("record", record);
     await this.ctx.storage.setAlarm(nextAlarm(record));
-    // A different session from before is an old status: take it down.
-    if (old && !same) await endSession(this.env, next.token, old.session);
+    await this.note("Started");
+    // Prism deletes its own old sessions. Only one opened here, which Prism has
+    // never heard of, is this object's to take down.
+    if (old?.made && !same) await endSession(this.env, next.token, old.session);
   }
 
   async stop(token, keepStatus) {
     const old = await this.ctx.storage.get("record");
     await this.wipe();
+    if (old) await this.note("Stopped by Prism");
     if (!old || keepStatus) return false;
     await endSession(this.env, token, old.session);
     return true;
   }
 
+  // Forgets the status and its token, keeping only the history.
   async wipe() {
     await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.delete(["record", "auth"]);
+  }
+
+  async note(text) {
+    const events = (await this.ctx.storage.get("events")) ?? [];
+    await this.ctx.storage.put("events", [...events, { at: Date.now(), text }].slice(-EVENTS));
+  }
+
+  async report() {
+    const record = await this.ctx.storage.get("record");
+    const events = (await this.ctx.storage.get("events")) ?? [];
+    return { active: Boolean(record), until: record?.until ?? null, events };
   }
 
   async alarm() {
@@ -96,21 +125,22 @@ export class StayOnline extends DurableObject {
 
     if (Date.now() >= record.until * 1000) {
       await this.wipe();
+      await this.note("Time was up, so the status was removed");
       await endSession(this.env, record.token, record.session);
       return;
     }
 
     // The activity is re-sent unchanged, so its start time (and timer) carries on.
-    const post = (session) =>
+    const post = (session, activity = activityNow(record)) =>
       discord(this.env, "/users/@me/headless-sessions", record.token, {
-        activities: [activityNow(record)],
+        activities: [activity],
         ...(session ? { token: session } : {}),
       });
 
     // Prism deletes this session when its status is replaced or cleared. So if it
     // is gone while it can't have expired, that was deliberate: don't bring it back.
-    // Until an update has been seen to extend a session's life, one past its first
-    // 19 minutes might also simply have expired.
+    // Until an update has been seen to extend a session's life, one older than
+    // that might simply have expired.
     const now = Date.now();
     const lapsed = !record.session || now - record.postedAt >= LAPSE_MS ||
       (!record.extends && now - record.createdAt >= LAPSE_MS);
@@ -119,14 +149,19 @@ export class StayOnline extends DurableObject {
     let created = !record.session;
     try {
       res = await post(record.session);
+      // One part of one status in a rotation may be refused; send the rest of it.
+      if (res.status === 400 && (await res.clone().text()).includes('"activities"')) {
+        res = await post(record.session, plain(activityNow(record)));
+      }
       if (record.session && (res.status === 400 || res.status === 404)) {
-        if (!lapsed) return await this.drop(record);
+        if (!lapsed) return await this.drop(record, "Prism had removed the status, so it stayed removed");
         created = true;
         res = await post(null);
       }
       reply = res.ok ? await res.json() : null;
     } catch {
       await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
+      await this.note("Couldn't reach Discord; trying again");
       return;
     }
 
@@ -135,7 +170,7 @@ export class StayOnline extends DurableObject {
     if (!current || current.rev !== record.rev) {
       // Remove what we posted if it would linger: the status was cleared, or we
       // had to open a new session for what is now an old status.
-      if (reply && (!current || reply.token !== current.session)) {
+      if (reply && (!current || (created && reply.token !== current.session))) {
         await endSession(this.env, record.token, reply.token);
       }
       if (current) await this.ctx.storage.setAlarm(Date.now()); // re-send the newer status
@@ -143,32 +178,34 @@ export class StayOnline extends DurableObject {
     }
 
     if (reply) {
-      // Discord may answer a deleted session by quietly opening another.
-      if (!created && reply.token !== record.session && !lapsed) {
-        await endSession(this.env, record.token, reply.token);
-        return await this.wipe();
-      }
-      const renewed = reply.token === record.session;
-      await this.ctx.storage.put("record", {
+      // Discord may hand back a different ID for the same session. That is fine.
+      const next = {
         ...record,
         session: reply.token,
         postedAt: now,
-        createdAt: renewed ? record.createdAt : now,
-        extends: record.extends || (renewed && now - record.createdAt >= LAPSE_MS),
-      });
-      await this.ctx.storage.setAlarm(nextAlarm(record));
+        createdAt: created ? now : record.createdAt,
+        made: record.made || created,
+        extends: record.extends || (!created && now - record.createdAt >= LIFE_MS),
+      };
+      await this.ctx.storage.put("record", next);
+      await this.ctx.storage.setAlarm(nextAlarm(next));
+      await this.note(created ? "Renewed in a new session" : "Renewed");
     } else if (res.status === 429 || res.status >= 500) {
       const wait = Number(res.headers.get("Retry-After")) * 1000 || 0;
       await this.ctx.storage.setAlarm(Date.now() + Math.max(wait, RETRY_MS));
+      await this.note(`Discord was busy (${res.status}); trying again`);
     } else {
       await this.wipe(); // token revoked or activity refused: nothing left to do
+      await this.note(`Discord refused (${res.status}), so Stay online stopped`);
     }
   }
 
   // Forgets a status, unless a newer one arrived in the meantime.
-  async drop(record) {
+  async drop(record, why) {
     const current = await this.ctx.storage.get("record");
-    if (current?.rev === record.rev) await this.wipe();
+    if (current?.rev !== record.rev) return;
+    await this.wipe();
+    await this.note(why);
   }
 
   // Who a token belongs to, so Discord isn't asked on every request. Shared
@@ -202,12 +239,31 @@ const hex = async (data) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))]
     .slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
 
-const isPng = (b) => [0x89, 0x50, 0x4e, 0x47].every((v, i) => b[i] === v);
-const isJpeg = (b) => [0xff, 0xd8, 0xff].every((v, i) => b[i] === v);
+const starts = (bytes, ...sign) => sign.every((v, i) => bytes[i] === v);
+const kindOf = (b) =>
+  starts(b, 0x89, 0x50, 0x4e, 0x47) ? "image/png"
+    : starts(b, 0xff, 0xd8, 0xff) ? "image/jpeg"
+      : starts(b, 0x47, 0x49, 0x46) ? "image/gif" : null;
+const extensions = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" };
+
+// Crops to a 1024 px square and compresses. Returns null if it couldn't.
+async function compress(bytes, env, format) {
+  if (!env.IMAGES) return null;
+  try {
+    const result = await env.IMAGES.input(new Response(bytes).body)
+      .transform({ width: 1024, height: 1024, fit: "cover" })
+      .output({ format, quality: 85 });
+    const small = await result.response().arrayBuffer();
+    return small.byteLength && small.byteLength <= MAX_STORED ? small : null;
+  } catch (error) {
+    console.error(`compress: ${error.message}`);
+    return null;
+  }
+}
 
 // Links name a hash of the user's ID, never the ID itself.
 async function serveImage(path, env) {
-  const match = /^\/img\/([0-9a-f]{32})\/(user|icon)\/([0-9a-f]{32})\.(png|jpg)$/.exec(path);
+  const match = /^\/img\/([0-9a-f]{32})\/(user|icon)\/([0-9a-f]{32})\.(png|jpg|gif)$/.exec(path);
   if (!match) return json({ error: "not_found" }, 404);
   const [, owner, kind, id] = match;
   const image = await env.UPLOADS.get(env.UPLOADS.idFromName(owner)).get(kind, id);
@@ -224,15 +280,28 @@ async function serveImage(path, env) {
 async function storeImage(request, url, env, userId) {
   const kind = url.searchParams.get("kind") === "icon" ? "icon" : "user";
   if (Number(request.headers.get("Content-Length")) > MAX_IMAGE) return json({ error: "too_large" }, 413);
-  const bytes = await request.arrayBuffer();
+  let bytes = await request.arrayBuffer();
   if (bytes.byteLength > MAX_IMAGE) return json({ error: "too_large" }, 413);
-  const head = new Uint8Array(bytes.slice(0, 4));
-  const type = isPng(head) ? "image/png" : isJpeg(head) ? "image/jpeg" : null;
+  let type = kindOf(new Uint8Array(bytes.slice(0, 4)));
   if (!type) return json({ error: "not_an_image" }, 415);
+
+  // Photos are made smaller. Dark icons arrive ready, and animations are kept
+  // as they are when they fit.
+  const asIs = bytes.byteLength <= MAX_STORED && (kind === "icon" || type === "image/gif");
+  if (!asIs) {
+    const format = type === "image/png" && kind === "icon" ? "image/png" : "image/jpeg";
+    const small = await compress(bytes, env, format);
+    if (small) {
+      bytes = small;
+      type = format;
+    } else if (bytes.byteLength > MAX_STORED) {
+      return json({ error: "too_large" }, 413);
+    }
+  }
   const owner = await hex(new TextEncoder().encode(`prism:${userId}`));
   const id = await hex(bytes);
   await env.UPLOADS.get(env.UPLOADS.idFromName(owner)).put(kind, id, type, bytes);
-  return json({ path: `/img/${owner}/${kind}/${id}.${type === "image/png" ? "png" : "jpg"}` });
+  return json({ path: `/img/${owner}/${kind}/${id}.${extensions[type]}` });
 }
 
 // Accepts only Discord tokens that were issued to Prism.
@@ -298,6 +367,8 @@ export default {
       const auth = await authenticate(request, env);
       if (auth.error) return auth.error;
       const user = env.STAY.get(env.STAY.idFromName(auth.userId));
+
+      if (request.method === "GET") return json(await user.report());
 
       if (request.method === "DELETE") {
         const removed = await user.stop(auth.token, url.searchParams.get("keep") === "1");

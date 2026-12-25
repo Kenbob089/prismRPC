@@ -77,41 +77,38 @@ enum IconStyler {
         }
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 8
+        request.timeoutInterval = 12
         guard let (data, _) = try? await URLSession.shared.data(for: request),
               let original = UIImage(data: data),
               let changed = darkened(original, side: 512) else { return nil }
-        var output = png(changed, side: 512, rounded: rounded)
-        if output.count > 380_000 { output = png(changed, side: 320, rounded: rounded) }
-        do {
-            let link = try await DiscordAPI.shared.upload(output, type: "image/png", kind: "icon")
-            UserDefaults.standard.set(link, forKey: key)
-            return link
-        } catch {
-            PrismStorage.log("Error: dark icon: \(error.localizedDescription)")
-            return nil
+        let output = png(changed, side: 512, rounded: rounded)
+        for attempt in 1...2 {
+            do {
+                let link = try await DiscordAPI.shared.upload(output, type: "image/png", kind: "icon")
+                UserDefaults.standard.set(link, forKey: key)
+                return link
+            } catch {
+                PrismStorage.log("Error: dark icon upload, try \(attempt): \(error.localizedDescription)")
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
+        return nil
     }
 
-    /// Centre-crops a chosen photo to a square and shrinks it for uploading.
-    static func square(_ data: Data) -> Data? {
-        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
-        let short = min(image.size.width, image.size.height)
-        for (side, quality) in [(1024.0, 0.85), (768.0, 0.75), (512.0, 0.65)] {
-            let target = min(CGFloat(side), short * image.scale)
-            let ratio = target / short
-            let drawn = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            format.opaque = true
-            let bounds = CGRect(x: 0, y: 0, width: target, height: target)
-            let jpeg = UIGraphicsImageRenderer(bounds: bounds, format: format).jpegData(withCompressionQuality: quality) { context in
-                UIColor.white.setFill()
-                context.fill(bounds)
-                image.draw(in: CGRect(x: (target - drawn.width) / 2, y: (target - drawn.height) / 2,
-                                      width: drawn.width, height: drawn.height))
+    static let maxUpload = 5 * 1024 * 1024
+
+    /// Gets a chosen photo ready to send. The server crops and compresses it, so
+    /// this only converts formats it can't take, such as HEIC.
+    static func prepare(_ data: Data) -> (data: Data, type: String)? {
+        let head = [UInt8](data.prefix(4))
+        if head.starts(with: [0xFF, 0xD8, 0xFF]) { return (data, "image/jpeg") }
+        if head.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png") }
+        if head.starts(with: [0x47, 0x49, 0x46]) { return (data, "image/gif") }
+        guard let image = UIImage(data: data) else { return nil }
+        for quality in [0.9, 0.75, 0.5] {
+            if let jpeg = image.jpegData(compressionQuality: quality), jpeg.count <= maxUpload {
+                return (jpeg, "image/jpeg")
             }
-            if jpeg.count <= 380_000 { return jpeg }
         }
         return nil
     }

@@ -72,6 +72,8 @@ struct PresenceConfig: Codable, Equatable {
     var streamURL = ""
     /// Set by a shortcut to override the app's rounded icon setting for one status.
     var roundIcon: Bool?
+    /// The app a status was made for, when its title may say something else.
+    var sourceApp: String?
 
     static let platforms: [(id: String, label: String)] = [
         ("ios", "iOS"), ("android", "Android"), ("desktop", "Desktop"), ("ps5", "PlayStation 5"),
@@ -115,6 +117,7 @@ struct PresenceConfig: Codable, Equatable {
         applicationID = value(.applicationID, "")
         streamURL = value(.streamURL, "")
         roundIcon = (try? c.decodeIfPresent(Bool.self, forKey: .roundIcon)) ?? nil
+        sourceApp = (try? c.decodeIfPresent(String.self, forKey: .sourceApp)) ?? nil
         normalize()
     }
 

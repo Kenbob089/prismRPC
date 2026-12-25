@@ -32,6 +32,7 @@ enum AppStatus {
             config.largeImageText = title
         } else if let preset {
             config = preset.config
+            if ["", "prism"].contains(config.title.trimmed.lowercased()) { config.title = title }
         } else {
             config = PresenceConfig()
             if let found { AppCatalog.use(found, in: &config) }
@@ -39,6 +40,7 @@ enum AppStatus {
             config.largeImageText = title
         }
         if config.largeImage.trimmed.isEmpty, let found { config.largeImage = found.iconURL }
+        config.sourceApp = title
         config.timerStartedAt = nil
         return config
     }
