@@ -66,16 +66,12 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "moon.fill", title: "Icon styles",
-                              text: "Light, Dark or Adaptive, with cleaner dark icons.")
-                    SplashRow(icon: "play.rectangle.fill", title: "Video progress",
-                              text: "Shared videos start the bar where you are.")
-                    SplashRow(icon: "xmark.circle.fill", title: "Clearing",
-                              text: "Clear and Disconnect now remove what the server holds.")
-                    SplashRow(icon: "circle.fill", title: "Status dot",
-                              text: "Pick Online, Idle or Do Not Disturb for the preview.")
-                    SplashRow(icon: "capsule", title: "Glass controls",
-                              text: "Sliding glass selectors, and Liquid Glass off really is off.")
+                    SplashRow(icon: "visionpro", title: "Meta Quest games",
+                              text: "Search the Quest store's games by name.")
+                    SplashRow(icon: "moon.fill", title: "Better dark icons",
+                              text: "Gradient symbols like Instagram's look much closer.")
+                    SplashRow(icon: "capsule", title: "Glass on hold",
+                              text: "The selectors lift into glass while you hold them.")
                 }
                 .padding(24)
             }

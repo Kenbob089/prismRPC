@@ -310,7 +310,8 @@ struct AppTemplateIcon: Shape {
     }
 }
 
-/// A segmented control whose selection is a pill of glass that slides, by tap or drag.
+/// With Liquid Glass on this is iOS's own control, which lifts into a glass lens
+/// while held. With it off, a flat one.
 struct GlassSegmented<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
@@ -324,6 +325,20 @@ struct GlassSegmented<Value: Hashable>: View {
     }
 
     var body: some View {
+        if liquidGlass {
+            Picker("", selection: $selection) {
+                ForEach(options, id: \.value) { option in
+                    Text(option.label).tag(option.value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+        } else {
+            flat
+        }
+    }
+
+    private var flat: some View {
         HStack(spacing: 0) {
             ForEach(options, id: \.value) { option in
                 Button {
@@ -348,7 +363,6 @@ struct GlassSegmented<Value: Hashable>: View {
         }
         .padding(3)
         .background(Color.primary.opacity(0.08), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(liquidGlass ? 0.12 : 0), lineWidth: 1))
         .background {
             GeometryReader { proxy in
                 Color.clear
@@ -370,18 +384,8 @@ struct GlassSegmented<Value: Hashable>: View {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.72)) { selection = value }
     }
 
-    @ViewBuilder
     private var pill: some View {
-        let flat = Capsule().fill(Color.primary.opacity(0.18))
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), liquidGlass {
-            flat.glassEffect(.regular.interactive(), in: Capsule())
-        } else {
-            flat
-        }
-        #else
-        flat
-        #endif
+        Capsule().fill(Color.primary.opacity(0.18))
     }
 }
 

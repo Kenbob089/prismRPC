@@ -66,7 +66,7 @@ enum IconStyler {
         }
 
         // Reuse the upload if the server still has it.
-        let key = "prism.dark2.\(rounded)|\(raw)"
+        let key = "prism.dark3.\(rounded)|\(raw)"
         if let saved = UserDefaults.standard.string(forKey: key), let link = URL(string: saved) {
             var check = URLRequest(url: link)
             check.httpMethod = "HEAD"

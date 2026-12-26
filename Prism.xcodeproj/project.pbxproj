@@ -11,6 +11,7 @@
 		A10000020000000000000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* ContentView.swift */; };
 		A10000030000000000000001 /* DiscordSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* DiscordSyncService.swift */; };
 		A10000040000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* Assets.xcassets */; };
+		A10000730000000000000001 /* quest-games.tsv in Resources */ = {isa = PBXBuildFile; fileRef = B10000730000000000000001 /* quest-games.tsv */; };
 		A10000050000000000000001 /* PrismIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000060000000000000001 /* PrismIntents.swift */; };
 		A10000100000000000000001 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000001 /* Models.swift */; };
 		A10000100001000000000001 /* PrismLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100001000000000001 /* PrismLink.swift */; };
@@ -73,6 +74,7 @@
 		B10000020000000000000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		B10000030000000000000001 /* DiscordSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscordSyncService.swift; sourceTree = "<group>"; };
 		B10000040000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000730000000000000001 /* quest-games.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = "quest-games.tsv"; sourceTree = "<group>"; };
 		B10000050000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10000060000000000000001 /* PrismIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrismIntents.swift; sourceTree = "<group>"; };
 		B10000100000000000000001 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -165,6 +167,7 @@
 				B10000620000000000000001 /* GameSearchSheet.swift */,
 				B10000630000000000000001 /* LogsView.swift */,
 				B10000040000000000000001 /* Assets.xcassets */,
+				B10000730000000000000001 /* quest-games.tsv */,
 				B10000050000000000000001 /* Info.plist */,
 			);
 			path = Prism;
@@ -269,6 +272,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000040000000000000001 /* Assets.xcassets in Resources */,
+				A10000730000000000000001 /* quest-games.tsv in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

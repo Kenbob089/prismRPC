@@ -72,8 +72,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         rotating = PrismStorage.rotationOn
         if !rotating { stopLoop() }
         if isConnected {
-            let handle = PrismStorage.profile?.username.map { " (@\($0))" } ?? ""
-            statusMessage = connectedUsername.map { "Connected as \($0)\(handle)" } ?? "Connected to Discord"
+            statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
         } else {
             statusMessage = "Not connected"
         }

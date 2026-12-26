@@ -15,6 +15,14 @@ struct SettingsView: View {
 
     private let swatches = ["mono", "#5865F2", "#0A84FF", "#00B8A9", "#34C759", "#FF9F0A", "#FF375F", "#BF5AF2"]
 
+    /// Settings also shows the handle after the display name.
+    private var accountStatus: String {
+        let status = syncService.statusMessage
+        guard status.hasPrefix("Connected as "),
+              let handle = PrismStorage.profile?.username else { return status }
+        return "\(status) (@\(handle))"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -39,7 +47,7 @@ struct SettingsView: View {
 
     private var accountCard: some View {
         GlassCard("Discord account", icon: "person.crop.circle.fill") {
-            Text(syncService.statusMessage).font(.subheadline)
+            Text(accountStatus).font(.subheadline)
             if let error = syncService.lastError {
                 Text(error).font(.footnote).foregroundStyle(.red)
             }

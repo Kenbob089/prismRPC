@@ -19,6 +19,9 @@ struct Game: Codable, Identifiable, Equatable {
         "https://cdn.discordapp.com/app-icons/\(id)/\(hash).png?size=512"
     }
 
+    /// Set for Meta Quest store games, which Discord doesn't list: "quest:" and the package.
+    var isQuest: Bool { id.hasPrefix("quest:") }
+
     var iconURL: String {
         (icon ?? cover).map(art) ?? fallbackIcon ?? ""
     }
@@ -36,6 +39,43 @@ enum GameCatalog {
 
     struct Unavailable: LocalizedError {
         var errorDescription: String? { "Couldn't get Discord's game list. Check your connection." }
+    }
+
+    /// Names and packages of Meta Quest store apps, from the public list at
+    /// github.com/threethan/MetaMetadata.
+    static func questGames(in list: String) -> [Game] {
+        list.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: "\t")
+            guard parts.count == 2 else { return nil }
+            return Game(id: "quest:\(parts[1])", name: String(parts[0]), aliases: [], platform: "meta_quest")
+        }
+    }
+
+    private static let bundledQuest: [Game] = Bundle.main.url(forResource: "quest-games", withExtension: "tsv")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        .map { questGames(in: $0) } ?? []
+
+    /// Discord's games plus Quest ones it doesn't already have for Quest.
+    static func adding(_ quest: [Game], to games: [Game]) -> [Game] {
+        let listed = Set(games.filter { $0.platform == "meta_quest" }.map { $0.name.lowercased() })
+        return games + quest.filter { !listed.contains($0.name.lowercased()) }
+    }
+
+    /// The store's picture for a Quest game. Its address expires, so a copy goes on the Prism server.
+    private static func questIcon(_ package: String) async -> String? {
+        struct Info: Decodable {
+            let icon: String?
+            let square: String?
+        }
+        let base = "https://raw.githubusercontent.com/threethan/MetaMetadata/main/data/common/"
+        guard let url = URL(string: base + package + ".json"),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let info = try? JSONDecoder().decode(Info.self, from: data),
+              let art = (info.icon ?? info.square).flatMap({ URL(string: $0) }),
+              let (image, response) = try? await URLSession.shared.data(from: art),
+              let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
+        let type = http.mimeType ?? "image/png"
+        return try? await DiscordAPI.shared.upload(image, type: type, kind: "icon")
     }
 
     static func decode(_ data: Data) throws -> [Game] {
@@ -108,6 +148,11 @@ enum GameCatalog {
             game.fallbackIcon = saved
             return game
         }
+        if game.isQuest {
+            game.fallbackIcon = await questIcon(String(game.id.dropFirst("quest:".count)))
+            if let icon = game.fallbackIcon { UserDefaults.standard.set(icon, forKey: key) }
+            return game
+        }
         struct Reply: Decodable {
             let icon: String?
             let cover_image: String?
@@ -126,7 +171,7 @@ enum GameCatalog {
     static let popular = [
         "Minecraft", "Fortnite", "Roblox", "VALORANT", "League of Legends", "Overwatch 2",
         "Rocket League", "Grand Theft Auto V", "Apex Legends", "Marvel Rivals", "Genshin Impact",
-        "Counter-Strike 2"
+        "Counter-Strike 2", "Gorilla Tag", "Beat Saber", "Animal Company", "VRChat"
     ]
 
     static func suggestions(in games: [Game]) -> [Game] {
@@ -137,7 +182,7 @@ enum GameCatalog {
     static func load() async throws -> [Game] {
         let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Game].self, from: $0) }
         let changed = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
-        if let saved, let changed, Date().timeIntervalSince(changed) < maxAge { return saved }
+        if let saved, let changed, Date().timeIntervalSince(changed) < maxAge { return adding(bundledQuest, to: saved) }
         do {
             var request = URLRequest(url: URL(string: source)!)
             request.timeoutInterval = 20
@@ -145,9 +190,9 @@ enum GameCatalog {
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Unavailable() }
             let games = try decode(data)
             try? JSONEncoder().encode(games).write(to: file)
-            return games
+            return adding(bundledQuest, to: games)
         } catch {
-            if let saved { return saved }
+            if let saved { return adding(bundledQuest, to: saved) }
             throw Unavailable()
         }
     }
@@ -167,13 +212,14 @@ enum GameCatalog {
                 ranked.append((2, game))
             }
         }
-        return ranked.sorted { ($0.0, $0.1.name.count) < ($1.0, $1.1.name.count) }.prefix(limit).map(\.1)
+        // For the same name, Discord's own entry comes before the Quest store's.
+        return ranked.sorted { ($0.0, $0.1.name.count, $0.1.isQuest ? 1 : 0) < ($1.0, $1.1.name.count, $1.1.isQuest ? 1 : 0) }.prefix(limit).map(\.1)
     }
 
     static func config(for game: Game, platform: String) -> PresenceConfig {
         var config = PresenceConfig()
         config.title = game.name
-        config.applicationID = game.id
+        config.applicationID = game.isQuest ? "" : game.id
         config.platform = platform
         config.largeImage = game.iconURL
         config.largeImageText = game.name

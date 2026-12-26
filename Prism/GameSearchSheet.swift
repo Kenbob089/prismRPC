@@ -29,7 +29,7 @@ struct GameSearchSheet: View {
                     ContentUnavailableView("No game list", systemImage: "wifi.slash", description: Text(failure))
                 }
             }
-            .navigationTitle("Discord games")
+            .navigationTitle("Games")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $term, placement: .navigationBarDrawer(displayMode: .always), prompt: "Game name")
             .autocorrectionDisabled()
@@ -86,7 +86,8 @@ private struct GameRow: View {
             }
         }
         .task {
-            if game.iconURL.isEmpty { resolved = await GameCatalog.withIcon(game) }
+            // Quest pictures are copied to the server, so only for the one picked.
+            if game.iconURL.isEmpty && !game.isQuest { resolved = await GameCatalog.withIcon(game) }
         }
     }
 }

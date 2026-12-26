@@ -86,15 +86,33 @@ enum DarkIcon {
 
         var result = source
         if swaps {
-            let field = colourField(source, white: white, width: width, height: height, gap: radius)
+            // Cream and lightly shaded parts of a symbol count as the symbol too,
+            // or they would be read as background and leave dark streaks.
+            let pale = source.map { min($0.r, $0.g, $0.b) > 140 }
+            let field = colourField(source, white: pale, width: width, height: height, gap: radius * 2)
+            // Symbols don't reach the rim, where artwork often has a highlight.
+            let margin = width / 16
+            var amounts = [Double](repeating: 0, count: count)
+            for y in margin..<(height - margin) {
+                for x in margin..<(width - margin) {
+                    let i = y * width + x
+                    let back = field(x, y)
+                    let pixel = source[i]
+                    // How far from the background towards white, going by the
+                    // weakest channel, which shading and tints hardly change.
+                    let low: Double = min(back.r, back.g, back.b)
+                    var part = projection(pixel, from: back, to: (255, 255, 255))
+                    if low < 190 { part = max(part, (min(pixel.r, pixel.g, pixel.b) - low) / (235 - low)) }
+                    amounts[i] = smooth((part - 0.2) / 0.5)
+                }
+            }
+            let palette = instagramColours(amounts, field: field, width: width, height: height)
             for y in 0..<height {
                 let dark = backdrop(y, height)
                 for x in 0..<width {
                     let i = y * width + x
-                    let back = field(x, y)
-                    // How far from the background towards white this pixel is.
-                    let amount = smooth((projection(source[i], from: back, to: (255, 255, 255)) - 0.1) / 0.8)
-                    result[i] = mix(dark, brightened(back), amount)
+                    let colour = palette?(x, y) ?? brightened(field(x, y))
+                    result[i] = mix(dark, colour, amounts[i])
                 }
             }
         } else if plain {
@@ -153,6 +171,44 @@ enum DarkIcon {
             pixels[i * 4] = byte(result[i].r)
             pixels[i * 4 + 1] = byte(result[i].g)
             pixels[i * 4 + 2] = byte(result[i].b)
+        }
+    }
+
+    /// Instagram's dark icon, its colours measured from the real one. A pale
+    /// symbol on a sunset gradient is taken to be it. Rows go top to bottom.
+    private static let instagram: [[Color]] = [
+        [(95, 70, 242), (135, 55, 235), (160, 42, 230), (185, 38, 222), (196, 40, 215)],
+        [(150, 45, 205), (180, 40, 200), (198, 40, 205), (190, 38, 212), (178, 38, 220)],
+        [(215, 42, 110), (220, 45, 135), (215, 45, 150), (205, 42, 165), (195, 38, 180)],
+        [(242, 112, 42), (240, 85, 55), (232, 58, 90), (225, 48, 110), (225, 45, 110)],
+        [(250, 160, 50), (253, 205, 70), (248, 190, 65), (240, 105, 55), (236, 60, 60)]
+    ]
+
+    private static func instagramColours(_ amounts: [Double], field: (Int, Int) -> Color,
+                                         width: Int, height: Int) -> ((Int, Int) -> Color)? {
+        var left = width, right = 0, top = height, bottom = 0
+        // Measured well inside the rim, so a stray speck can't stretch the gradient.
+        let inset = width / 9
+        for y in inset..<(height - inset) {
+            for x in inset..<(width - inset) where amounts[y * width + x] > 0.5 {
+                left = min(left, x)
+                right = max(right, x)
+                top = min(top, y)
+                bottom = max(bottom, y)
+            }
+        }
+        guard right - left > width / 3, bottom - top > height / 3 else { return nil }
+        // Orange at the bottom left, purple at the top right.
+        let warm = field(left, bottom)
+        let cool = field(right, top)
+        guard warm.r > 190, warm.g > 80, warm.b < 140, cool.b > 140, cool.g < 110 else { return nil }
+        return { x, y in
+            let u = min(max(Double(x - left) / Double(right - left), 0), 1) * 4
+            let v = min(max(Double(y - top) / Double(bottom - top), 0), 1) * 4
+            let i = min(Int(u), 3), j = min(Int(v), 3)
+            let upper = mix(instagram[j][i], instagram[j][i + 1], u - Double(i))
+            let lower = mix(instagram[j + 1][i], instagram[j + 1][i + 1], u - Double(i))
+            return mix(upper, lower, v - Double(j))
         }
     }
 
