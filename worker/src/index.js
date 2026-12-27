@@ -16,6 +16,8 @@ const MAX_STORED = 1.9 * 1024 * 1024; // a stored value can be 2 MB at most
 const LIFE_MS = 20 * 60 * 1000; // how long Discord keeps a session
 const AFTER_MS = 15 * 1000;
 const EVENTS = 12;
+const SITE_MS = 10 * 60 * 1000; // how long a website shows after Safari last mentioned it
+const SITE_GAP_MS = 5 * 1000; // quick page changes are gathered into one update
 const KEEP = { user: 50, icon: 100 }; // pictures kept per person
 
 const api = (env) => env.DISCORD_API || "https://discord.com/api/v10";
@@ -47,6 +49,7 @@ async function endSession(env, token, session) {
 
 // With a rotation, which entry is due now. Its timer restarts with each turn.
 function activityNow(record) {
+  if (record.site && Date.now() < record.site.until) return record.site.activity;
   if (!record.rotation) return record.activity;
   const step = record.interval * 1000;
   const turn = Math.floor((Date.now() - record.startedAt) / step);
@@ -71,6 +74,8 @@ function nextAlarm(record) {
   // would expire, so that if it did the status is back within seconds.
   const expiry = (record.createdAt ?? 0) + LIFE_MS + AFTER_MS;
   if (!record.extends && expiry > Date.now()) at = Math.min(at, expiry);
+  // Back to the usual status once a website has lapsed.
+  if (record.site && record.site.until > Date.now()) at = Math.min(at, record.site.until);
   if (record.rotation) {
     const step = record.interval * 1000;
     const turns = Math.floor((Date.now() - record.startedAt) / step) + 1;
@@ -114,6 +119,30 @@ export class StayOnline extends DurableObject {
 
   async holds(key) {
     return Boolean(key) && key === (await this.ctx.storage.get("key"));
+  }
+
+  // The website Safari says is open. It takes over the status for a while.
+  async site(key, host) {
+    if (!(await this.holds(key))) return 403;
+    const record = await this.ctx.storage.get("record");
+    if (!record) return 409;
+    if (!record.sites) return 403;
+    const now = Date.now();
+    const name = host.toLowerCase().replace(/^www\./, "");
+    const same = record.site?.name === name && now < record.site.until;
+    const activity = same ? record.site.activity : {
+      name, type: 0, application_id: CLIENT_ID, platform: "ios",
+      details: "Browsing in Safari", timestamps: { start: String(now) },
+    };
+    const next = { ...record, site: { name, activity, until: now + SITE_MS } };
+    // A new site needs sending, and anything already being sent is out of date.
+    if (!same) next.rev = crypto.randomUUID();
+    await this.ctx.storage.put("record", next);
+    // Never later than what was already due, so a renewal isn't pushed back.
+    const due = await this.ctx.storage.getAlarm();
+    const wanted = same ? next.site.until : Math.max(now, record.postedAt + SITE_GAP_MS);
+    if (!due || wanted < due) await this.ctx.storage.setAlarm(wanted);
+    return 200;
   }
 
   // Deletes a session, and keeps trying for a while if Discord won't.
@@ -228,8 +257,9 @@ export class StayOnline extends DurableObject {
 
     if (reply) {
       // Discord may hand back a different ID for the same session. That is fine.
+      // A visit to the same site may have been noted while Discord answered.
       const next = {
-        ...record,
+        ...current,
         session: reply.token,
         postedAt: now,
         createdAt: created ? now : record.createdAt,
@@ -353,6 +383,36 @@ async function storeImage(request, url, env, userId) {
   return json({ path: `/img/${owner}/${kind}/${id}.${extensions[type]}` });
 }
 
+// Safari's extension has no Discord sign-in: the code copied from Prism is its proof.
+async function site(request, env) {
+  const cors = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "POST",
+    "Access-Control-Allow-Headers": "Content-Type, X-Prism-Key",
+  };
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  const reply = (status) => {
+    const response = json(status === 200 ? { ok: true } : { error: "refused" }, status);
+    for (const [name, value] of Object.entries(cors)) response.headers.set(name, value);
+    return response;
+  };
+  if (request.method !== "POST") return reply(404);
+  const [userId, key] = (request.headers.get("X-Prism-Key") || "").split(".");
+  if (!/^\d{1,24}$/.test(userId || "") || !key) return reply(403);
+  const text = await request.text();
+  let host;
+  try {
+    host = text.length <= 500 ? JSON.parse(text).host : null;
+  } catch {
+    host = null;
+  }
+  // A site's name only: no paths, searches or sign-in details.
+  if (typeof host !== "string" || host.length > 100 || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host)) {
+    return reply(400);
+  }
+  return reply(await env.STAY.get(env.STAY.idFromName(userId)).site(key, host));
+}
+
 // Accepts only Discord tokens that were issued to Prism.
 async function authenticate(request, env) {
   const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("Authorization") || "");
@@ -411,6 +471,7 @@ export default {
         const who = await authenticate(request, env);
         return who.error ?? (await storeImage(request, url, env, who.userId));
       }
+      if (url.pathname === "/site") return await site(request, env);
       if (url.pathname !== "/stay") return json({ error: "not_found" }, 404);
 
       // Stopping with the key from starting needs no help from Discord, which
@@ -466,7 +527,8 @@ export default {
       const videoEnd = !rotation && activity.type === 3 ? Math.ceil(Number(activity.timestamps?.end) / 1000) : 0;
       const stop = videoEnd > now ? Math.min(until, videoEnd + 60) : until;
 
-      const key = await user.start({ token: auth.token, session, activity, until: stop, ...(rotation ? { rotation, interval } : {}) });
+      const sites = body.sites === true;
+      const key = await user.start({ token: auth.token, session, activity, until: stop, sites, ...(rotation ? { rotation, interval } : {}) });
       return json({ ok: true, until: stop, key: `${auth.userId}.${key}` });
     } catch (error) {
       console.error(error.message);

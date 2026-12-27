@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A30000010000000000000001 /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* SafariWebExtensionHandler.swift */; };
+		A30000080000000000000001 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = B30000030000000000000001 /* manifest.json */; };
+		A30000090000000000000001 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = B30000040000000000000001 /* background.js */; };
+		A300000100000000000000001 /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = B30000050000000000000001 /* content.js */; };
+		A300000110000000000000001 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = B30000060000000000000001 /* popup.html */; };
+		A300000120000000000000001 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = B30000070000000000000001 /* popup.js */; };
+		A300000130000000000000001 /* icon-128.png in Resources */ = {isa = PBXBuildFile; fileRef = B30000080000000000000001 /* icon-128.png */; };
+		A30000040000000000000001 /* PrismSafari.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B30000000000000000000001 /* PrismSafari.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A10000010000000000000001 /* PrismApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* PrismApp.swift */; };
 		A10000020000000000000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* ContentView.swift */; };
 		A10000030000000000000001 /* DiscordSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* DiscordSyncService.swift */; };
@@ -52,6 +60,13 @@
 			remoteGlobalIDString = E20000010000000000000001;
 			remoteInfo = PrismShare;
 		};
+		E30000030000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E10000020000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E30000010000000000000001;
+			remoteInfo = PrismSafari;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -62,6 +77,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				A20000040000000000000001 /* PrismShare.appex in Embed Foundation Extensions */,
+				A30000040000000000000001 /* PrismSafari.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -69,6 +85,15 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B30000000000000000000001 /* PrismSafari.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PrismSafari.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B30000010000000000000001 /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
+		B30000020000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B30000030000000000000001 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "manifest.json"; sourceTree = "<group>"; };
+		B30000040000000000000001 /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "background.js"; sourceTree = "<group>"; };
+		B30000050000000000000001 /* content.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "content.js"; sourceTree = "<group>"; };
+		B30000060000000000000001 /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "popup.html"; sourceTree = "<group>"; };
+		B30000070000000000000001 /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "popup.js"; sourceTree = "<group>"; };
+		B30000080000000000000001 /* icon-128.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-128.png"; sourceTree = "<group>"; };
 		B10000000000000000000001 /* Prism.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Prism.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000010000000000000001 /* PrismApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrismApp.swift; sourceTree = "<group>"; };
 		B10000020000000000000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -122,6 +147,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C30000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -130,6 +162,7 @@
 			children = (
 				D10000020000000000000001 /* Prism */,
 				D20000020000000000000001 /* PrismShare */,
+				D30000020000000000000001 /* PrismSafari */,
 				D10000030000000000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -178,6 +211,7 @@
 			children = (
 				B10000000000000000000001 /* Prism.app */,
 				B20000000000000000000001 /* PrismShare.appex */,
+				B30000000000000000000001 /* PrismSafari.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -189,6 +223,21 @@
 				B20000020000000000000001 /* Info.plist */,
 			);
 			path = PrismShare;
+			sourceTree = "<group>";
+		};
+		D30000020000000000000001 /* PrismSafari */ = {
+			isa = PBXGroup;
+			children = (
+				B30000010000000000000001 /* SafariWebExtensionHandler.swift */,
+				B30000020000000000000001 /* Info.plist */,
+				B30000030000000000000001 /* manifest.json */,
+				B30000040000000000000001 /* background.js */,
+				B30000050000000000000001 /* content.js */,
+				B30000060000000000000001 /* popup.html */,
+				B30000070000000000000001 /* popup.js */,
+				B30000080000000000000001 /* icon-128.png */,
+			);
+			path = PrismSafari;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -207,6 +256,7 @@
 			);
 			dependencies = (
 				E20000040000000000000001 /* PBXTargetDependency */,
+				E30000040000000000000001 /* PBXTargetDependency */,
 			);
 			name = Prism;
 			productName = Prism;
@@ -229,6 +279,23 @@
 			productReference = B20000000000000000000001 /* PrismShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		E30000010000000000000001 /* PrismSafari */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F30000100000000000000001 /* Build configuration list for PBXNativeTarget "PrismSafari" */;
+			buildPhases = (
+				C30000020000000000000001 /* Sources */,
+				C30000010000000000000001 /* Frameworks */,
+				C30000030000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PrismSafari;
+			productName = PrismSafari;
+			productReference = B30000000000000000000001 /* PrismSafari.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -243,6 +310,9 @@
 	CreatedOnToolsVersion = 16.0;
 					};
 					E20000010000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					E30000010000000000000001 = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
@@ -262,11 +332,25 @@
 			targets = (
 				E10000010000000000000001 /* Prism */,
 				E20000010000000000000001 /* PrismShare */,
+				E30000010000000000000001 /* PrismSafari */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		C30000030000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A30000080000000000000001 /* manifest.json in Resources */,
+				A30000090000000000000001 /* background.js in Resources */,
+				A300000100000000000000001 /* content.js in Resources */,
+				A300000110000000000000001 /* popup.html in Resources */,
+				A300000120000000000000001 /* popup.js in Resources */,
+				A300000130000000000000001 /* icon-128.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C10000030000000000000001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -279,6 +363,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		C30000020000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A30000010000000000000001 /* SafariWebExtensionHandler.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C10000020000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -332,6 +424,11 @@
 			isa = PBXTargetDependency;
 			target = E20000010000000000000001 /* PrismShare */;
 			targetProxy = E20000030000000000000001 /* PBXContainerItemProxy */;
+		};
+		E30000040000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E30000010000000000000001 /* PrismSafari */;
+			targetProxy = E30000030000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -444,6 +541,28 @@
 			};
 			name = Debug;
 		};
+		F30000110000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PrismSafari/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.prism.app.safari;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		F20000120000000000000001 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -459,6 +578,28 @@
 					"@executable_path/../../Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.prism.app.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		F30000120000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PrismSafari/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.prism.app.safari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
@@ -492,6 +633,15 @@
 			buildConfigurations = (
 				F20000110000000000000001 /* Debug */,
 				F20000120000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F30000100000000000000001 /* Build configuration list for PBXNativeTarget "PrismSafari" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F30000110000000000000001 /* Debug */,
+				F30000120000000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

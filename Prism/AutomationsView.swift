@@ -47,6 +47,7 @@ private struct Recipe: Identifiable {
 }
 
 struct AutomationsView: View {
+    @AppStorage(AppearanceKey.compact) var compact = false
     @Environment(DiscordSyncService.self) var syncService
     @Environment(\.prismAccent) var accent
     @Environment(\.prismOnAccent) var onAccent
@@ -60,7 +61,7 @@ struct AutomationsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: compact ? 8 : 16) {
                     startCard
                     ForEach(Recipe.all) { recipe in
                         recipeCard(recipe)

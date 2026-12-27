@@ -10,6 +10,8 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.developer) var showDeveloper = false
     @AppStorage("prism.richApps") var richApps = false
     @AppStorage("prism.keepCountdowns") var keepCountdowns = false
+    @AppStorage("prism.siteDetection") var siteDetection = false
+    @State var copiedCode = false
     @State var minutes = PrismStorage.rotationMinutes
     @State var chosen = Set(PrismStorage.rotationPresets)
 
@@ -26,11 +28,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: compact ? 8 : 16) {
                     accountCard
                     appearanceCard
                     statusCard
                     rotationCard
+                    websiteCard
                     aboutCard
                     developerCard
                     Text("Prism \(AppVersion.current) (\(AppVersion.build))")
@@ -46,7 +49,7 @@ struct SettingsView: View {
     }
 
     private var accountCard: some View {
-        GlassCard("Discord account", icon: "person.crop.circle.fill") {
+        GlassCard("Discord account", icon: "person.crop.circle.fill", folding: false) {
             Text(accountStatus).font(.subheadline)
             if let error = syncService.lastError {
                 Text(error).font(.footnote).foregroundStyle(.red)
@@ -89,6 +92,13 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
             Toggle("Liquid Glass", isOn: $liquidGlass).prismToggle()
             Toggle("Compact layout", isOn: $compact).prismToggle()
+                .onChange(of: compact) { _, on in
+                    // Keep this card open, so the switch doesn't vanish under your finger.
+                    if on { UserDefaults.standard.set(true, forKey: GlassCardIcon.openKey("Appearance")) }
+                }
+            Text("Closes each section until you tap its title.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             VStack(alignment: .leading) {
                 Text("Card corner radius: \(Int(cornerRadius))")
                 Slider(value: $cornerRadius, in: 8...32, step: 2)
@@ -149,6 +159,40 @@ struct SettingsView: View {
                 Text(error).font(.footnote).foregroundStyle(.red)
             }
             Text("With Stay online on, the server rotates even when Prism is closed. Without it, only while Prism is open. Sending any other status stops it. Changes apply the next time you turn it on.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var websiteCard: some View {
+        GlassCard("Website detection", icon: "safari.fill") {
+            Toggle("Show the website I'm on (Safari)", isOn: $siteDetection)
+                .prismToggle()
+                .onChange(of: siteDetection) { _, _ in
+                    Task { await syncService.setStayOnline(minutes: syncService.stayMinutes) }
+                }
+            if siteDetection {
+                if syncService.stayMinutes == 0 {
+                    Text("Turn on Stay online in the Presence tab first. The server is what changes your status.")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                Text("1. In the iOS Settings app, open Apps, Safari, Extensions, turn on Prism Websites and allow it on all websites.\n2. Copy your code below.\n3. In Safari, open the Prism Websites extension and paste the code.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button(copiedCode ? "Copied" : "Copy code") {
+                    UIPasteboard.general.string = PrismStorage.stayKey
+                    copiedCode = PrismStorage.stayKey != nil
+                }
+                .buttonStyle(PrismButtonStyle())
+                .disabled(syncService.stayUntil == nil)
+                if syncService.stayUntil == nil {
+                    Text("The code appears once Stay online has a status to keep.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text("While you browse, only the site's name (like example.com) goes to the Prism server and shows on Discord. Private tabs are left out. Your usual status returns 10 minutes after you stop. The extension is a second add-on, so it may use another of your sideloading app IDs.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

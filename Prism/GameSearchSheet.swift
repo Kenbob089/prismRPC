@@ -9,18 +9,32 @@ struct GameSearchSheet: View {
     @State var loading = true
     @State var failure: String?
     @State var recent = PrismStorage.recentGames
+    /// The device being shown; nil for all of them.
+    @State var device: String?
+    @State var devices: [(id: String, label: String)] = []
+
+    private var shown: [Game] { GameCatalog.filter(games, platform: device) }
 
     var body: some View {
         NavigationStack {
             List {
                 if term.trimmed.isEmpty {
-                    if !recent.isEmpty {
+                    if let device {
+                        Section(devices.first { $0.id == device }?.label ?? "Games") {
+                            ForEach(GameCatalog.browse(shown)) { row($0) }
+                        }
+                    } else if !recent.isEmpty {
                         Section("Recent") { ForEach(recent) { row($0) } }
                     }
-                    Section("Suggested") { ForEach(GameCatalog.suggestions(in: games)) { row($0) } }
+                    if device == nil {
+                        Section("Suggested") { ForEach(GameCatalog.suggestions(in: games)) { row($0) } }
+                    }
                 } else {
-                    ForEach(GameCatalog.search(term, in: games)) { row($0) }
+                    ForEach(GameCatalog.search(term, in: shown)) { row($0) }
                 }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !devices.isEmpty { filters }
             }
             .overlay {
                 if loading {
@@ -41,12 +55,35 @@ struct GameSearchSheet: View {
             .task {
                 do {
                     games = try await GameCatalog.load()
+                    devices = GameCatalog.platforms(in: games)
                 } catch {
                     failure = error.localizedDescription
                 }
                 loading = false
             }
         }
+    }
+
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("All", id: nil)
+                ForEach(devices, id: \.id) { chip($0.label, id: $0.id) }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .background(.bar)
+    }
+
+    private func chip(_ label: String, id: String?) -> some View {
+        Button(label) { device = id }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(device == id ? Color.primary.opacity(0.18) : Color.primary.opacity(0.06), in: Capsule())
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(device == id ? .isSelected : [])
     }
 
     private func row(_ game: Game) -> some View {

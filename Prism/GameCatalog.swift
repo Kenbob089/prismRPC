@@ -41,8 +41,8 @@ enum GameCatalog {
         var errorDescription: String? { "Couldn't get Discord's game list. Check your connection." }
     }
 
-    /// Names and packages of Meta Quest store apps, from the public list at
-    /// github.com/threethan/MetaMetadata.
+    /// Names and packages of Meta Quest apps (Meta's store and SideQuest), from the
+    /// public lists at github.com/threethan/MetaMetadata.
     static func questGames(in list: String) -> [Game] {
         list.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: "\t")
@@ -55,10 +55,22 @@ enum GameCatalog {
         .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
         .map { questGames(in: $0) } ?? []
 
-    /// Discord's games plus Quest ones it doesn't already have for Quest.
+    /// A name without punctuation, spacing or capitals, so two lists' spellings match.
+    static func nameKey(_ name: String) -> String {
+        let key = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .filter { $0.isLetter || $0.isNumber }
+        return key.isEmpty ? name : String(key)
+    }
+
+    /// Discord's games plus the Quest ones it doesn't have, each name once. A Discord
+    /// Quest entry with no picture gives way to the Quest list's, which has one.
     static func adding(_ quest: [Game], to games: [Game]) -> [Game] {
-        let listed = Set(games.filter { $0.platform == "meta_quest" }.map { $0.name.lowercased() })
-        return games + quest.filter { !listed.contains($0.name.lowercased()) }
+        let offered = Set(quest.map { nameKey($0.name) })
+        let kept = games.filter {
+            !($0.platform == "meta_quest" && $0.iconURL.isEmpty && offered.contains(nameKey($0.name)))
+        }
+        var listed = Set(kept.filter { $0.platform == "meta_quest" }.map { nameKey($0.name) })
+        return kept + quest.filter { listed.insert(nameKey($0.name)).inserted }
     }
 
     /// The store's picture for a Quest game. Its address expires, so a copy goes on the Prism server.
@@ -66,12 +78,13 @@ enum GameCatalog {
         struct Info: Decodable {
             let icon: String?
             let square: String?
+            let landscape: String?
         }
         let base = "https://raw.githubusercontent.com/threethan/MetaMetadata/main/data/common/"
         guard let url = URL(string: base + package + ".json"),
               let (data, _) = try? await URLSession.shared.data(from: url),
               let info = try? JSONDecoder().decode(Info.self, from: data),
-              let art = (info.icon ?? info.square).flatMap({ URL(string: $0) }),
+              let art = (info.icon ?? info.square ?? info.landscape).flatMap({ URL(string: $0) }),
               let (image, response) = try? await URLSession.shared.data(from: art),
               let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
         let type = http.mimeType ?? "image/png"
@@ -195,6 +208,27 @@ enum GameCatalog {
             if let saved { return adding(bundledQuest, to: saved) }
             throw Unavailable()
         }
+    }
+
+    /// The devices that have games in the list, in the app's usual order.
+    static func platforms(in games: [Game]) -> [(id: String, label: String)] {
+        let found = Set(games.compactMap(\.platform))
+        return PresenceConfig.platforms.filter { found.contains($0.id) }
+    }
+
+    /// One device's games, or all of them.
+    static func filter(_ games: [Game], platform: String?) -> [Game] {
+        guard let platform else { return games }
+        return games.filter { $0.platform == platform }
+    }
+
+    /// What to show under a device filter before anything is typed: well-known games, then by name.
+    static func browse(_ games: [Game], limit: Int = 50) -> [Game] {
+        let first = suggestions(in: games)
+        let seen = Set(first.map(\.id))
+        let rest = games.filter { !seen.contains($0.id) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return Array((first + rest).prefix(limit))
     }
 
     /// Exact names first, then names starting with the term, then names containing it.

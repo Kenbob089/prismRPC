@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Prism Website Detection",
+  "description": "Shows the website you're on in your Prism status.",
+  "version": "2.9",
+  "icons": { "128": "icon-128.png" },
+  "background": { "scripts": ["background.js"], "persistent": false },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "all_frames": false }],
+  "action": { "default_popup": "popup.html", "default_icon": "icon-128.png" },
+  "permissions": ["storage"],
+  "host_permissions": ["<all_urls>"]
+}

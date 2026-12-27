@@ -66,12 +66,14 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "visionpro", title: "Meta Quest games",
-                              text: "Search the Quest store's games by name.")
-                    SplashRow(icon: "moon.fill", title: "Better dark icons",
-                              text: "Gradient symbols like Instagram's look much closer.")
-                    SplashRow(icon: "capsule", title: "Glass on hold",
-                              text: "The selectors lift into glass while you hold them.")
+                    SplashRow(icon: "safari", title: "Website detection",
+                              text: "Show the site you're on in Safari. Turn it on in Settings.")
+                    SplashRow(icon: "line.3.horizontal.decrease.circle", title: "Better game search",
+                              text: "More Quest games, and filters by device.")
+                    SplashRow(icon: "rectangle.compress.vertical", title: "Smaller compact layout",
+                              text: "Sections close until you tap them.")
+                    SplashRow(icon: "moon.fill", title: "Cleaner dark icons",
+                              text: "Fixed edges, and white parts stay white.")
                 }
                 .padding(24)
             }

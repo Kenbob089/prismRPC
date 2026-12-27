@@ -17,7 +17,8 @@ enum DarkIcon {
 
         // The background, judged from a small patch inside each corner. Blending
         // between them follows straight gradients too.
-        let inset = max(1, width / 32)
+        // Clear of the outer rim, where store artwork often has a baked highlight.
+        let inset = max(1, width / 24)
         let size = max(1, width / 40)
         func patch(_ left: Int, _ top: Int) -> Color {
             var sum: Color = (0, 0, 0)
@@ -81,7 +82,17 @@ enum DarkIcon {
             }
         }
         let share = Double(whites) / Double(count)
-        let swaps = share > 0.02 && share < 0.55 && Double(blacks) / Double(count) < 0.03
+        // A white rim means the white is the background, not a symbol.
+        var paleRim = 0
+        for step in 0..<32 {
+            let x = inset + step * (width - 2 * inset - 1) / 31
+            let y = inset + step * (height - 2 * inset - 1) / 31
+            for (px, py) in [(x, inset), (x, height - inset - 1), (inset, y), (width - inset - 1, y)]
+            where white[py * width + px] {
+                paleRim += 1
+            }
+        }
+        let swaps = paleRim < 32 && share > 0.02 && share < 0.55 && Double(blacks) / Double(count) < 0.03
             && Double(vivid) / Double(max(1, count - whites)) > 0.75
 
         var result = source
@@ -116,12 +127,16 @@ enum DarkIcon {
                 }
             }
         } else if plain {
-            var clear = [Bool](repeating: false, count: count)
+            var like = [Bool](repeating: false, count: count)
             for y in 0..<height {
                 for x in 0..<width {
-                    clear[y * width + x] = distance(source[y * width + x], background(x, y)) < 18
+                    like[y * width + x] = distance(source[y * width + x], background(x, y)) < 18
                 }
             }
+            let clear = openBackground(source, like: like, width: width, height: height)
+            // The outermost ring is never part of the symbol.
+            let rimWidth = Double(width) / 30
+            let corner = Double(width) * 0.225
             for y in 0..<height {
                 let dark = backdrop(y, height)
                 for x in 0..<width {
@@ -129,6 +144,16 @@ enum DarkIcon {
                     let back = background(x, y)
                     var pixel = source[i]
                     var amount = 1.0
+                    if depth(x, y, width: width, height: height, corner: corner) < rimWidth {
+                        result[i] = dark
+                        continue
+                    }
+                    // Background-coloured parts shut inside the symbol, such as a
+                    // compass needle, stay as they are.
+                    if like[i] && !clear[i] {
+                        result[i] = pixel
+                        continue
+                    }
                     // On the rim of a shape, a pixel is part symbol and part
                     // background. Separate the two, or a pale fringe is left.
                     var rim = false
@@ -210,6 +235,60 @@ enum DarkIcon {
             let lower = mix(instagram[j + 1][i], instagram[j + 1][i + 1], u - Double(i))
             return mix(upper, lower, v - Double(j))
         }
+    }
+
+    /// How far a point is inside the icon's rounded outline.
+    private static func depth(_ x: Int, _ y: Int, width: Int, height: Int, corner: Double) -> Double {
+        let dx = Double(min(x, width - 1 - x))
+        let dy = Double(min(y, height - 1 - y))
+        if dx >= corner || dy >= corner { return min(dx, dy) }
+        let cx = corner - dx, cy = corner - dy
+        return corner - (cx * cx + cy * cy).squareRoot()
+    }
+
+    /// Which background-coloured pixels are background: those joined to the edge,
+    /// and holes ringed by black or grey, like the inside of a letter. A patch
+    /// ringed by colour belongs to the symbol, as in Apple's own dark icons.
+    private static func openBackground(_ source: [Color], like: [Bool], width: Int, height: Int) -> [Bool] {
+        var open = [Bool](repeating: false, count: like.count)
+        var seen = open
+        let edge = width / 12
+        for start in 0..<like.count where like[start] && !seen[start] {
+            var region = [start]
+            seen[start] = true
+            var next = 0
+            var outer = false
+            var coloured = 0, plainBorder = 0
+            while next < region.count {
+                let i = region[next]
+                next += 1
+                let x = i % width, y = i / width
+                if x < edge || y < edge || x >= width - edge || y >= height - edge { outer = true }
+                for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                where nx >= 0 && ny >= 0 && nx < width && ny < height {
+                    let n = ny * width + nx
+                    if like[n] {
+                        if !seen[n] {
+                            seen[n] = true
+                            region.append(n)
+                        }
+                    } else {
+                        // Look a little past the blurred boundary.
+                        let farX = min(max(x + (nx - x) * 4, 0), width - 1)
+                        let farY = min(max(y + (ny - y) * 4, 0), height - 1)
+                        if saturation(source[farY * width + farX]) > 0.35 && luminance(source[farY * width + farX]) > 0.12 {
+                            coloured += 1
+                        } else {
+                            plainBorder += 1
+                        }
+                    }
+                }
+            }
+            if outer || coloured <= plainBorder {
+                for i in region { open[i] = true }
+            }
+        }
+        return open
     }
 
     private static func backdrop(_ y: Int, _ height: Int) -> Color {

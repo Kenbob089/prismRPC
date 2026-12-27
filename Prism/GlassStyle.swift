@@ -206,33 +206,65 @@ struct GlassCard<Content: View>: View {
     let content: Content
     @AppStorage(AppearanceKey.compact) var compact = false
     @Environment(\.prismAccent) var accent
+    /// In the compact layout, titled cards stay closed until tapped, and remember it.
+    @AppStorage var open: Bool
 
-    init(_ title: String? = nil, icon: String? = nil, @ViewBuilder content: () -> Content) {
+    /// False for a card that should never close.
+    let folding: Bool
+
+    init(_ title: String? = nil, icon: String? = nil, folding: Bool = true,
+         @ViewBuilder content: () -> Content) {
+        self.folding = folding
         self.title = title
         self.icon = icon
         self.content = content()
+        _open = AppStorage(wrappedValue: false, GlassCardIcon.openKey(title ?? ""))
     }
+
+    private var folds: Bool { compact && folding && title != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             if let title {
-                HStack(spacing: 8) {
-                    if icon == GlassCardIcon.appTemplate {
-                        AppTemplateIcon()
-                            .stroke(accent, lineWidth: 1.2)
-                            .frame(width: 19, height: 19)
-                            .accessibilityHidden(true)
-                    } else if let icon {
-                        Image(systemName: icon).foregroundStyle(accent)
+                if folds {
+                    Button {
+                        withAnimation(.snappy) { open.toggle() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            heading(title)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(open ? 90 : 0))
+                        }
+                        .contentShape(Rectangle())
                     }
-                    Text(title).font(.headline)
+                    .buttonStyle(.plain)
+                    .accessibilityValue(open ? "Open" : "Closed")
+                } else {
+                    heading(title)
                 }
             }
-            content
+            if !folds || open { content }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(compact ? 12 : 18)
         .prismGlass()
+    }
+
+    private func heading(_ title: String) -> some View {
+        HStack(spacing: 8) {
+            if icon == GlassCardIcon.appTemplate {
+                AppTemplateIcon()
+                    .stroke(accent, lineWidth: 1.2)
+                    .frame(width: 19, height: 19)
+                    .accessibilityHidden(true)
+            } else if let icon {
+                Image(systemName: icon).foregroundStyle(accent)
+            }
+            Text(title).font(.headline)
+        }
     }
 }
 
@@ -288,6 +320,9 @@ struct PrismButtonStyle: ButtonStyle {
 
 enum GlassCardIcon {
     static let appTemplate = "prism.appTemplate"
+
+    /// Where the compact layout remembers that a card is open.
+    static func openKey(_ title: String) -> String { "prism.open." + title }
 }
 
 /// The blank icon iOS shows for an app without one: a grid and two circles.

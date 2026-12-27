@@ -58,6 +58,11 @@ enum PrismStorage {
         set { defaults.set(newValue, forKey: "prism.stay.until") }
     }
 
+    static var siteDetection: Bool {
+        get { defaults.bool(forKey: "prism.siteDetection") }
+        set { defaults.set(newValue, forKey: "prism.siteDetection") }
+    }
+
     /// The config last sent to Discord, which may differ from unsent edits.
     static var published: PresenceConfig? {
         get { defaults.data(forKey: "prism.published").flatMap { try? JSONDecoder().decode(PresenceConfig.self, from: $0) } }

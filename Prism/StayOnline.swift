@@ -30,6 +30,8 @@ enum StayOnline {
             let until: Int
             let rotation: [DiscordActivity]?
             let interval: Int?
+            /// Lets Safari's extension put the website in the status.
+            let sites: Bool
         }
         struct Reply: Decodable {
             let until: Int
@@ -39,7 +41,8 @@ enum StayOnline {
         let rotates = rotation.count > 1
         let body = try JSONEncoder().encode(Body(activity: activity, session: session, until: until,
                                                  rotation: rotates ? rotation : nil,
-                                                 interval: rotates ? interval : nil))
+                                                 interval: rotates ? interval : nil,
+                                                 sites: PrismStorage.siteDetection))
         let data = try await send("stay", method: "PUT", token: token, body: body)
         let reply = try? JSONDecoder().decode(Reply.self, from: data)
         if let key = reply?.key { PrismStorage.stayKey = key }

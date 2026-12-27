@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PresetEditorView: View {
+    @AppStorage(AppearanceKey.compact) var compact = false
     @Environment(DiscordSyncService.self) var syncService
     @Environment(\.dismiss) var dismiss
     @State var draft: PresencePreset
@@ -18,7 +19,7 @@ struct PresetEditorView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: compact ? 8 : 16) {
                     identityCard
                     PresencePreviewCard(config: draft.config)
                     PresenceEditor(config: $draft.config, usesPresets: false)
