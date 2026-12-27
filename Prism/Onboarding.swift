@@ -66,10 +66,12 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "safari", title: "Better website detection",
-                              text: "No Stay online needed. Switch any site off in Safari.")
-                    SplashRow(icon: "clock.fill", title: "Clock timer",
-                              text: "Show the local time, in any time zone.")
+                    SplashRow(icon: "safari", title: "Websites follow your tabs",
+                              text: "Switching tabs updates your status, no reload needed.")
+                    SplashRow(icon: "gamecontroller.fill", title: "More game pictures",
+                              text: "Thousands more Quest icons, plus itch.io in game search.")
+                    SplashRow(icon: "globe", title: "Time zones with GMT",
+                              text: "See each zone's offset when setting the clock.")
                 }
                 .padding(24)
             }

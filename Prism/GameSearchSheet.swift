@@ -13,6 +13,8 @@ struct GameSearchSheet: View {
     @State var device: String?
     @State var devices: [(id: String, label: String)] = []
 
+    @State var itch: [ItchSearch.Result] = []
+
     private var shown: [Game] { GameCatalog.filter(games, platform: device) }
 
     var body: some View {
@@ -31,7 +33,21 @@ struct GameSearchSheet: View {
                     }
                 } else {
                     ForEach(GameCatalog.search(term, in: shown)) { row($0) }
+                    let more = ItchSearch.games(itch, platform: device)
+                    if !more.isEmpty {
+                        Section("itch.io") { ForEach(more) { row($0) } }
+                    }
                 }
+            }
+            .task(id: term.trimmed) {
+                let wanted = term.trimmed
+                itch = []
+                guard wanted.count >= 3 else { return }
+                // Waits for a pause in typing before asking itch.io.
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                let found = await ItchSearch.search(wanted)
+                if !Task.isCancelled { itch = found }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if !devices.isEmpty { filters }
@@ -115,16 +131,16 @@ private struct GameRow: View {
             HStack(spacing: 12) {
                 PresenceArtwork(raw: shown.iconURL, side: 44, radius: 10, fallback: "gamecontroller.fill")
                 VStack(alignment: .leading) {
-                    Text(game.name).foregroundStyle(.primary)
+                    Text(game.name).foregroundStyle(Color.primary)
                     if let platform = PresenceConfig.platforms.first(where: { $0.id == game.platform }) {
-                        Text(platform.label).font(.caption).foregroundStyle(.secondary)
+                        Text(platform.label).font(.caption).foregroundStyle(Color.secondary)
                     }
                 }
             }
         }
         .task {
-            // Quest pictures are copied to the server, so only for the one picked.
-            if game.iconURL.isEmpty && !game.isQuest { resolved = await GameCatalog.withIcon(game) }
+            // Discord lists some games without a picture.
+            if game.iconURL.isEmpty && game.isDiscord { resolved = await GameCatalog.withIcon(game) }
         }
     }
 }

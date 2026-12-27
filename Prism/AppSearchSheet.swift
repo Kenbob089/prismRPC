@@ -22,10 +22,10 @@ struct AppSearchSheet: View {
             HStack(spacing: 12) {
                 PresenceArtwork(raw: app.iconURL, side: 48, radius: 11, fallback: "app")
                 VStack(alignment: .leading) {
-                    Text(app.shortName).foregroundStyle(.primary)
+                    Text(app.shortName).foregroundStyle(Color.primary)
                     Text("\(app.activityType.rawValue) · \(app.genre) · \(app.developer)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                 }
             }

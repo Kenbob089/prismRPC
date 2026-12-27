@@ -133,9 +133,10 @@ struct PresenceEditor: View {
             choosingZone = true
         } label: {
             HStack {
-                Text("Time zone").foregroundStyle(.primary)
+                Text("Time zone").foregroundStyle(Color.primary)
                 Spacer()
-                Text(config.clockZone.isEmpty ? "This device" : ZonePicker.name(config.clockZone))
+                Text(config.clockZone.isEmpty ? "This device (\(ZonePicker.offset("")))"
+                     : "\(ZonePicker.name(config.clockZone)) (\(ZonePicker.offset(config.clockZone)))")
                 Image(systemName: "chevron.right").font(.footnote)
             }
         }
@@ -355,10 +356,22 @@ private struct ZonePicker: View {
         identifier.replacingOccurrences(of: "_", with: " ")
     }
 
+    /// The zone's distance from GMT today, such as "GMT+5:30".
+    static func offset(_ identifier: String) -> String {
+        let zone = TimeZone(identifier: identifier) ?? .current
+        let minutes = zone.secondsFromGMT() / 60
+        guard minutes != 0 else { return "GMT" }
+        let sign = minutes < 0 ? "-" : "+"
+        let hours = abs(minutes) / 60, rest = abs(minutes) % 60
+        return rest == 0 ? "GMT\(sign)\(hours)" : String(format: "GMT%@%d:%02d", sign, hours, rest)
+    }
+
     private var zones: [String] {
         let wanted = term.trimmed.lowercased()
         let all = TimeZone.knownTimeZoneIdentifiers
-        return wanted.isEmpty ? all : all.filter { Self.name($0).lowercased().contains(wanted) }
+        return wanted.isEmpty ? all : all.filter {
+            Self.name($0).lowercased().contains(wanted) || Self.offset($0).lowercased().contains(wanted)
+        }
     }
 
     var body: some View {
@@ -384,8 +397,9 @@ private struct ZonePicker: View {
             dismiss()
         } label: {
             HStack {
-                Text(label).foregroundStyle(.primary)
+                Text(label).foregroundStyle(Color.primary)
                 Spacer()
+                Text(Self.offset(id)).foregroundStyle(Color.secondary)
                 if zone == id { Image(systemName: "checkmark") }
             }
         }

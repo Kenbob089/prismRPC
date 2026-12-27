@@ -116,7 +116,7 @@ struct AutomationsView: View {
                     Spacer()
                     Image(systemName: finished ? "checkmark.circle.fill" : (expanded == recipe.id ? "chevron.up" : "chevron.down"))
                 }
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -169,7 +169,7 @@ struct AutomationsView: View {
                 copied = value
             } label: {
                 HStack {
-                    Text(label).foregroundStyle(.primary)
+                    Text(label).foregroundStyle(Color.primary)
                     Spacer()
                     Image(systemName: copied == value ? "checkmark" : "doc.on.doc")
                 }

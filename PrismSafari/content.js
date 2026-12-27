@@ -41,13 +41,9 @@
     clearTimeout(again);
     again = setTimeout(report, 8000);
   };
-  // The popup asks which site this is, and has it reported after a switch is flipped.
-  api.runtime.onMessage.addListener((message, sender, reply) => {
-    if (message?.ask === "host") reply(location.hostname);
-    if (message?.ask === "report") report();
-  });
   document.addEventListener("visibilitychange", arrive);
   window.addEventListener("pageshow", arrive);
+  window.addEventListener("focus", arrive);
   // The status lasts ten minutes, so keep it while the page stays open.
   setInterval(report, 4 * 60 * 1000);
   arrive();

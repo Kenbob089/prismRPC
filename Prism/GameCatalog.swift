@@ -21,6 +21,8 @@ struct Game: Codable, Identifiable, Equatable {
 
     /// Set for Meta Quest store games, which Discord doesn't list: "quest:" and the package.
     var isQuest: Bool { id.hasPrefix("quest:") }
+    /// Games from elsewhere ("quest:", "itch:") have no Discord ID.
+    var isDiscord: Bool { !id.contains(":") }
 
     var iconURL: String {
         (icon ?? cover).map(art) ?? fallbackIcon ?? ""
@@ -41,13 +43,16 @@ enum GameCatalog {
         var errorDescription: String? { "Couldn't get Discord's game list. Check your connection." }
     }
 
-    /// Names and packages of Meta Quest apps (Meta's store and SideQuest), from the
-    /// public lists at github.com/threethan/MetaMetadata.
+    /// Names, packages and pictures of Meta Quest apps (Meta's store and SideQuest). The
+    /// names are from github.com/threethan/MetaMetadata, the pictures from there and
+    /// github.com/basti564/LauncherIcons.
     static func questGames(in list: String) -> [Game] {
         list.split(separator: "\n").compactMap { line in
-            let parts = line.split(separator: "\t")
-            guard parts.count == 2 else { return nil }
-            return Game(id: "quest:\(parts[1])", name: String(parts[0]), aliases: [], platform: "meta_quest")
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard parts.count >= 2 else { return nil }
+            let picture = parts.count > 2 ? String(parts[2]) : ""
+            return Game(id: "quest:\(parts[1])", name: String(parts[0]), aliases: [], platform: "meta_quest",
+                        fallbackIcon: picture.isEmpty ? nil : picture)
         }
     }
 
@@ -65,30 +70,14 @@ enum GameCatalog {
     /// Discord's games plus the Quest ones it doesn't have, each name once. A Discord
     /// Quest entry with no picture gives way to the Quest list's, which has one.
     static func adding(_ quest: [Game], to games: [Game]) -> [Game] {
-        let offered = Set(quest.map { nameKey($0.name) })
+        let offered = Set(quest.filter { !$0.iconURL.isEmpty }.map { nameKey($0.name) })
         let kept = games.filter {
             !($0.platform == "meta_quest" && $0.iconURL.isEmpty && offered.contains(nameKey($0.name)))
         }
         var listed = Set(kept.filter { $0.platform == "meta_quest" }.map { nameKey($0.name) })
-        return kept + quest.filter { listed.insert(nameKey($0.name)).inserted }
-    }
-
-    /// The store's picture for a Quest game. Its address expires, so a copy goes on the Prism server.
-    private static func questIcon(_ package: String) async -> String? {
-        struct Info: Decodable {
-            let icon: String?
-            let square: String?
-            let landscape: String?
-        }
-        let base = "https://raw.githubusercontent.com/threethan/MetaMetadata/main/data/common/"
-        guard let url = URL(string: base + package + ".json"),
-              let (data, _) = try? await URLSession.shared.data(from: url),
-              let info = try? JSONDecoder().decode(Info.self, from: data),
-              let art = (info.icon ?? info.square ?? info.landscape).flatMap({ URL(string: $0) }),
-              let (image, response) = try? await URLSession.shared.data(from: art),
-              let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-        let type = http.mimeType ?? "image/png"
-        return try? await DiscordAPI.shared.upload(image, type: type, kind: "icon")
+        // Of two Quest entries with one name, the one with a picture is kept.
+        let pictured = quest.filter { !$0.iconURL.isEmpty } + quest.filter { $0.iconURL.isEmpty }
+        return kept + pictured.filter { listed.insert(nameKey($0.name)).inserted }
     }
 
     static func decode(_ data: Data) throws -> [Game] {
@@ -161,11 +150,8 @@ enum GameCatalog {
             game.fallbackIcon = saved
             return game
         }
-        if game.isQuest {
-            game.fallbackIcon = await questIcon(String(game.id.dropFirst("quest:".count)))
-            if let icon = game.fallbackIcon { UserDefaults.standard.set(icon, forKey: key) }
-            return game
-        }
+        // The bundled and itch.io lists bring their own pictures; a name search would guess wrong.
+        guard game.isDiscord else { return game }
         struct Reply: Decodable {
             let icon: String?
             let cover_image: String?
@@ -227,9 +213,15 @@ enum GameCatalog {
         let first = suggestions(in: games)
         let seen = Set(first.map(\.id))
         let rest = games.filter { !seen.contains($0.id) }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .sorted {
+                if unpictured($0) != unpictured($1) { return unpictured($1) == 1 }
+                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
         return Array((first + rest).prefix(limit))
     }
+
+    /// 1 for a game that will show no picture. Discord's own are looked up later.
+    private static func unpictured(_ game: Game) -> Int { game.isQuest && game.iconURL.isEmpty ? 1 : 0 }
 
     /// Exact names first, then names starting with the term, then names containing it.
     static func search(_ term: String, in games: [Game], limit: Int = 50) -> [Game] {
@@ -247,13 +239,16 @@ enum GameCatalog {
             }
         }
         // For the same name, Discord's own entry comes before the Quest store's.
-        return ranked.sorted { ($0.0, $0.1.name.count, $0.1.isQuest ? 1 : 0) < ($1.0, $1.1.name.count, $1.1.isQuest ? 1 : 0) }.prefix(limit).map(\.1)
+        return ranked.sorted {
+            ($0.0, unpictured($0.1), $0.1.name.count, $0.1.isQuest ? 1 : 0)
+                < ($1.0, unpictured($1.1), $1.1.name.count, $1.1.isQuest ? 1 : 0)
+        }.prefix(limit).map(\.1)
     }
 
     static func config(for game: Game, platform: String) -> PresenceConfig {
         var config = PresenceConfig()
         config.title = game.name
-        config.applicationID = game.isQuest ? "" : game.id
+        config.applicationID = game.isDiscord ? game.id : ""
         config.platform = platform
         config.largeImage = game.iconURL
         config.largeImageText = game.name

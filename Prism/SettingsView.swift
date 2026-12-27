@@ -151,7 +151,7 @@ struct SettingsView: View {
                     PrismStorage.rotationPresets = Array(chosen)
                 } label: {
                     HStack {
-                        Text(preset.name).foregroundStyle(.primary)
+                        Text(preset.name).foregroundStyle(Color.primary)
                         Spacer()
                         Image(systemName: chosen.contains(id) ? "checkmark.circle.fill" : "circle")
                     }

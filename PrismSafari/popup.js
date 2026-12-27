@@ -12,10 +12,11 @@ async function show() {
 // A switch for the site in the tab behind this popup.
 async function siteSwitch() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-  if (!tab) return;
-  let host;
+  let host = "";
   try {
-    host = await api.tabs.sendMessage(tab.id, { ask: "host" });
+    // From the tab itself, so it works on pages opened before the extension was on.
+    const address = new URL(tab?.url);
+    if (/^https?:$/.test(address.protocol)) host = address.hostname;
   } catch {
     return; // a start page or other page without a site
   }
@@ -30,7 +31,8 @@ async function siteSwitch() {
     const rest = off.filter((other) => other !== name);
     await api.storage.local.set({ off: element("show").checked ? rest : [...rest, name] });
     await api.storage.local.remove("last");
-    await api.tabs.sendMessage(tab.id, { ask: "report" }).catch(() => {});
+    // Said to the background script, which knows the switch has just changed.
+    api.runtime.sendMessage({ check: true }).catch(() => {});
     setTimeout(show, 1500);
   });
 }

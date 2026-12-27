@@ -79,7 +79,7 @@ struct PresetsView: View {
                 Spacer()
                 if preset.isFavorite {
                     Image(systemName: "star.fill")
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .accessibilityLabel("Favorite")
                 }
                 Menu {

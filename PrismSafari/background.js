@@ -10,6 +10,34 @@ const messages = {
 // Private tabs are never reported.
 api.runtime.onMessage.addListener((message, sender) => {
   if (message?.host && !sender.tab?.incognito) send(message.host);
+  if (message?.check) lookAtFront();
+});
+
+// Which tab is in front is watched here too, so switching to one that is
+// already loaded counts.
+function tabInFront(tab) {
+  if (!tab?.active || tab.incognito || !tab.url) return;
+  let address;
+  try {
+    address = new URL(tab.url);
+  } catch {
+    return;
+  }
+  if (!/^https?:$/.test(address.protocol) || !address.hostname || address.origin === SERVER) return;
+  send(address.hostname);
+}
+
+async function lookAtFront() {
+  const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+  tabInFront(tab);
+}
+
+api.tabs.onActivated.addListener(async ({ tabId }) => tabInFront(await api.tabs.get(tabId)));
+api.tabs.onUpdated.addListener((id, change, tab) => {
+  if (change.url || change.status === "complete") tabInFront(tab);
+});
+api.windows?.onFocusChanged.addListener((windowId) => {
+  if (windowId !== api.windows.WINDOW_ID_NONE) lookAtFront();
 });
 
 async function send(host) {

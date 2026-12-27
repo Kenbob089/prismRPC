@@ -214,7 +214,9 @@ struct PresencePreviewCard: View {
         let total = max(1, config.countdownSeconds)
 
         if config.timerMode == .clock {
-            Label(Self.clock(config.clockSeconds(at: now)), systemImage: timerIcon)
+            // The hour is always shown, even just after midnight.
+            let time = config.clockSeconds(at: now)
+            Label(String(format: "%02d:%02d:%02d", time / 3600, time % 3600 / 60, time % 60), systemImage: timerIcon)
                 .font(.subheadline.monospacedDigit().weight(.semibold))
                 .foregroundStyle(Self.live)
         } else if config.timerMode == .countdown && (config.activityType == .listening || config.activityType == .watching) {
