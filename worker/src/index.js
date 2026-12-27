@@ -67,6 +67,21 @@ function plain({ name, platform, details, state, timestamps }) {
   return { name, type: 0, application_id: CLIENT_ID, platform, details, state, timestamps };
 }
 
+// A website's status: Safari large, the site's own icon small, and its name below.
+function visit(record, name, at, started = at) {
+  const favicon = "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL" +
+    `&url=https://${name}&size=128`;
+  const activity = {
+    name: "Safari", type: 0, application_id: CLIENT_ID, platform: "ios", details: name,
+    timestamps: { start: String(started) },
+    assets: {
+      ...(record.icon ? { large_image: record.icon, large_text: "Safari" } : {}),
+      small_image: favicon, small_text: name,
+    },
+  };
+  return { name, activity, until: at + SITE_MS };
+}
+
 // The next renewal, or the next turn of a rotation if that comes first.
 function nextAlarm(record) {
   let at = Math.min(Date.now() + RENEW_MS, record.until * 1000);
@@ -98,8 +113,13 @@ export class StayOnline extends DurableObject {
       extends: old?.extends ?? false,
       rev: crypto.randomUUID(),
     };
+    // Opening Safari sends its plain status. A website just seen is worth more.
+    const seen = await this.ctx.storage.get("seen");
+    if (record.sites && record.browser && seen && now - seen.at < SITE_MS) {
+      record.site = visit(record, seen.name, seen.at);
+    }
     await this.ctx.storage.put("record", record);
-    await this.ctx.storage.setAlarm(nextAlarm(record));
+    await this.ctx.storage.setAlarm(record.site ? now + SITE_GAP_MS : nextAlarm(record));
     await this.note("Started");
     // Prism deletes its own old sessions. Only one opened here, which Prism has
     // never heard of, is this object's to take down.
@@ -124,17 +144,19 @@ export class StayOnline extends DurableObject {
   // The website Safari says is open. It takes over the status for a while.
   async site(key, host) {
     if (!(await this.holds(key))) return 403;
+    const now = Date.now();
+    const name = host.toLowerCase().replace(/^www\./, "");
+    // Kept apart from the status, which is replaced each time Prism sends one.
+    await this.ctx.storage.put("seen", { name, at: now });
     const record = await this.ctx.storage.get("record");
     if (!record) return 409;
     if (!record.sites) return 403;
-    const now = Date.now();
-    const name = host.toLowerCase().replace(/^www\./, "");
-    const same = record.site?.name === name && now < record.site.until;
-    const activity = same ? record.site.activity : {
-      name, type: 0, application_id: CLIENT_ID, platform: "ios",
-      details: "Browsing in Safari", timestamps: { start: String(now) },
-    };
-    const next = { ...record, site: { name, activity, until: now + SITE_MS } };
+    // A video that is still playing stays.
+    if (record.activity.type === 3 && Number(record.activity.timestamps?.end) > now) return 200;
+    const old = record.site;
+    const same = old?.name === name && now < old.until;
+    const started = same ? Number(old.activity.timestamps.start) : now;
+    const next = { ...record, site: visit(record, name, now, started) };
     // A new site needs sending, and anything already being sent is out of date.
     if (!same) next.rev = crypto.randomUUID();
     await this.ctx.storage.put("record", next);
@@ -413,6 +435,22 @@ async function site(request, env) {
   return reply(await env.STAY.get(env.STAY.idFromName(userId)).site(key, host));
 }
 
+// Prism's "Connect Safari" opens this; the extension reads the code after the #,
+// which browsers never send to a server.
+const connectPage = () => new Response(`<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Connect Safari to Prism</title>
+<style>:root{color-scheme:light dark}body{font:-apple-system-body;font-family:system-ui;margin:0;padding:32px 20px;line-height:1.5}</style>
+</head><body><h2>Connect Safari to Prism</h2>
+<p id="prism">Not connected yet. In the iOS Settings app, open Apps, Safari, Extensions, turn on Prism Websites and allow it on all websites. Then reload this page.</p>
+</body></html>`, {
+  headers: {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+  },
+});
+
 // Accepts only Discord tokens that were issued to Prism.
 async function authenticate(request, env) {
   const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("Authorization") || "");
@@ -471,7 +509,14 @@ export default {
         const who = await authenticate(request, env);
         return who.error ?? (await storeImage(request, url, env, who.userId));
       }
+      if (route === "GET /connect") return connectPage();
       if (url.pathname === "/site") return await site(request, env);
+      if (route === "GET /site/key") {
+        const who = await authenticate(request, env);
+        if (who.error) return who.error;
+        const key = await env.STAY.get(env.STAY.idFromName(who.userId)).key();
+        return json({ key: `${who.userId}.${key}` });
+      }
       if (url.pathname !== "/stay") return json({ error: "not_found" }, 404);
 
       // Stopping with the key from starting needs no help from Discord, which
@@ -528,7 +573,10 @@ export default {
       const stop = videoEnd > now ? Math.min(until, videoEnd + 60) : until;
 
       const sites = body.sites === true;
-      const key = await user.start({ token: auth.token, session, activity, until: stop, sites, ...(rotation ? { rotation, interval } : {}) });
+      const browser = body.browser === true;
+      const icon = typeof body.icon === "string" && body.icon.startsWith("https://") && body.icon.length <= 300
+        ? body.icon : undefined;
+      const key = await user.start({ token: auth.token, session, activity, until: stop, sites, browser, icon, ...(rotation ? { rotation, interval } : {}) });
       return json({ ok: true, until: stop, key: `${auth.userId}.${key}` });
     } catch (error) {
       console.error(error.message);

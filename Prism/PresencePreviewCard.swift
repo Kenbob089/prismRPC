@@ -10,11 +10,12 @@ struct PresencePreviewCard: View {
     @AppStorage("prism.presenceStatus") var presence = "online"
     // Read so that the preview redraws after the device changes appearance.
     @Environment(\.scenePhase) var scenePhase
+    @State var deviceDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
 
     private var showsDarkIcon: Bool {
         guard scenePhase != .background, config.platform == "ios", IconShape.isAppIcon(config.largeImage) else { return false }
         return iconStyle == "dark"
-            || (iconStyle == "adaptive" && UIScreen.main.traitCollection.userInterfaceStyle == .dark)
+            || (iconStyle == "adaptive" && deviceDark)
     }
 
     private static let surface = Color(hex: "#111214")
@@ -36,6 +37,12 @@ struct PresencePreviewCard: View {
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
         )
         .environment(\.colorScheme, .dark)
+        .onReceive(NotificationCenter.default.publisher(for: .prismAppearanceChanged)) { _ in
+            deviceDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        }
+        .onChange(of: scenePhase) { _, _ in
+            deviceDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        }
         .onChange(of: config.timerMode) { _, _ in previewStart = Date() }
         .onChange(of: config.countdownSeconds) { _, _ in previewStart = Date() }
     }

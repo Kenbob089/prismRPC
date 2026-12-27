@@ -23,7 +23,8 @@ enum StayOnline {
     }
 
     static func start(_ activity: DiscordActivity, session: String, token: String, minutes: Int,
-                      rotation: [DiscordActivity] = [], interval: Int = 300) async throws {
+                      rotation: [DiscordActivity] = [], interval: Int = 300,
+                      browser: Bool = false, icon: String? = nil) async throws {
         struct Body: Encodable {
             let activity: DiscordActivity
             let session: String
@@ -32,6 +33,10 @@ enum StayOnline {
             let interval: Int?
             /// Lets Safari's extension put the website in the status.
             let sites: Bool
+            /// The status is Safari's own, so a website takes its place.
+            let browser: Bool
+            /// Safari's picture, for the website status.
+            let icon: String?
         }
         struct Reply: Decodable {
             let until: Int
@@ -42,7 +47,8 @@ enum StayOnline {
         let body = try JSONEncoder().encode(Body(activity: activity, session: session, until: until,
                                                  rotation: rotates ? rotation : nil,
                                                  interval: rotates ? interval : nil,
-                                                 sites: PrismStorage.siteDetection))
+                                                 sites: PrismStorage.siteDetection,
+                                                 browser: browser, icon: icon))
         let data = try await send("stay", method: "PUT", token: token, body: body)
         let reply = try? JSONDecoder().decode(Reply.self, from: data)
         if let key = reply?.key { PrismStorage.stayKey = key }
@@ -50,6 +56,16 @@ enum StayOnline {
         PrismStorage.stayUntil = Date(timeIntervalSince1970: TimeInterval(granted))
         PrismStorage.serverRotating = rotates
         PrismStorage.log("Stay online until \(PrismStorage.stayUntil?.formatted(date: .abbreviated, time: .shortened) ?? "?")")
+    }
+
+    /// The page that hands Safari's extension its code.
+    static func connectPage(token: String) async throws -> URL {
+        struct Reply: Decodable { let key: String }
+        let data = try await send("site/key", method: "GET", token: token)
+        let key = try JSONDecoder().decode(Reply.self, from: data).key
+        PrismStorage.stayKey = key
+        guard let url = URL(string: "\(server)/connect#\(key)") else { throw Failure(status: 0) }
+        return url
     }
 
     static func report(token: String) async -> [String] {

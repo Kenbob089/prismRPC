@@ -19,6 +19,10 @@ enum AppStatus {
         "fortnite": (.playing, "In a game"), "minion rush": (.playing, "In a game")
     ]
 
+    static func isSafari(_ config: PresenceConfig) -> Bool {
+        [config.title, config.sourceApp ?? ""].contains { $0.trimmed.lowercased() == "safari" }
+    }
+
     /// Rich details first (if on), then the user's preset for the app, then just name and icon.
     static func config(named name: String, found: AppInfo?, preset: PresencePreset?, useRich: Bool) -> PresenceConfig {
         let title = name.trimmed

@@ -131,16 +131,35 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         if PrismStorage.rotationOn && PrismStorage.pending == nil {
             // The server steps through the list itself; otherwise the app has to.
             if !PrismStorage.serverRotating { runRotation() }
+            if needsRestyle { await resend() }
             return
         }
         // Don't re-send what was only just sent: that is how rate limits happen.
         let stale = lastSyncDate.map { Date().timeIntervalSince($0) > 5 * 60 } ?? true
-        // Adaptive icons: send again if the device changed between light and dark.
-        let restyle = PrismStorage.showing?.platform == "ios" && PrismStorage.iconStyle == "adaptive"
-            && PrismStorage.sentDarkIcon != (UIScreen.main.traitCollection.userInterfaceStyle == .dark)
-            && IconShape.isAppIcon(PrismStorage.showing?.largeImage ?? "")
-        guard PrismStorage.pending != nil || (PrismStorage.showing != nil && (stale || restyle)) else { return }
+        let restyle = needsRestyle
+        guard PrismStorage.pending != nil || restyle || (PrismStorage.showing != nil && stale) else { return }
         await resend()
+    }
+
+    /// Adaptive icons follow the device, so send again when it changes between light and dark.
+    func appearanceChanged() async {
+        guard isConnected, needsRestyle else { return }
+        // Let anything already being sent finish first.
+        for _ in 0..<10 where isBusy { try? await Task.sleep(for: .seconds(1)) }
+        if needsRestyle { await resend() }
+    }
+
+    /// What Discord is showing, including a status only the server is still keeping.
+    private var onDiscord: PresenceConfig? {
+        if let shown = PrismStorage.showing { return shown }
+        let kept = PrismStorage.stayUntil.map { $0 > Date() } ?? false
+        return kept ? PrismStorage.published : nil
+    }
+
+    private var needsRestyle: Bool {
+        guard let shown = onDiscord, shown.platform == "ios", PrismStorage.iconStyle == "adaptive",
+              IconShape.isAppIcon(shown.largeImage) else { return false }
+        return PrismStorage.sentDarkIcon != (UIScreen.main.traitCollection.userInterfaceStyle == .dark)
     }
 
     /// Re-sends the current status after a setting that changes how it looks.

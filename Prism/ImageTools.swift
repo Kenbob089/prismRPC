@@ -15,7 +15,7 @@ enum ImageLoader {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 200
             if status == 404 { return nil }
             guard status == 200, var image = UIImage(data: data) else { continue }
-            if dark, let changed = IconStyler.darkened(image, side: 256) { image = changed }
+            if dark, let changed = IconStyler.darkened(image, side: 512) { image = changed }
             cache.setObject(image, forKey: key)
             return image
         }
@@ -66,7 +66,7 @@ enum IconStyler {
         }
 
         // Reuse the upload if the server still has it.
-        let key = "prism.dark4.\(rounded)|\(raw)"
+        let key = "prism.dark5.\(rounded)|\(raw)"
         if let saved = UserDefaults.standard.string(forKey: key), let link = URL(string: saved) {
             var check = URLRequest(url: link)
             check.httpMethod = "HEAD"

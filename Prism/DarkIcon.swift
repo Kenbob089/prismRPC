@@ -96,7 +96,18 @@ enum DarkIcon {
             && Double(vivid) / Double(max(1, count - whites)) > 0.75
 
         var result = source
-        if swaps {
+        // A round coloured emblem on white, such as Safari's compass, is kept whole
+        // and only its surroundings turn dark, so no shadow or white edge is left.
+        if plain, luminance(average) > 0.8, let disc = solidDisc(source, width: width, height: height) {
+            for y in 0..<height {
+                let dark = backdrop(y, height)
+                for x in 0..<width {
+                    let dx = Double(x) - disc.x, dy = Double(y) - disc.y
+                    let inside = min(max(disc.radius - (dx * dx + dy * dy).squareRoot() + 0.5, 0), 1)
+                    result[y * width + x] = mix(dark, source[y * width + x], inside)
+                }
+            }
+        } else if swaps {
             // Cream and lightly shaded parts of a symbol count as the symbol too,
             // or they would be read as background and leave dark streaks.
             let pale = source.map { min($0.r, $0.g, $0.b) > 140 }
@@ -235,6 +246,50 @@ enum DarkIcon {
             let lower = mix(instagram[j + 1][i], instagram[j + 1][i + 1], u - Double(i))
             return mix(upper, lower, v - Double(j))
         }
+    }
+
+    /// The centred disc filled with colour that makes up the whole symbol, if there is one.
+    private static func solidDisc(_ source: [Color], width: Int, height: Int)
+        -> (x: Double, y: Double, radius: Double)? {
+        func coloured(_ c: Color) -> Bool { saturation(c) > 0.3 && luminance(c) > 0.1 }
+        let inset = max(1, width / 24)
+        var left = width, right = 0, top = height, bottom = 0
+        for y in inset..<(height - inset) {
+            for x in inset..<(width - inset) where coloured(source[y * width + x]) {
+                left = min(left, x)
+                right = max(right, x)
+                top = min(top, y)
+                bottom = max(bottom, y)
+            }
+        }
+        let across = right - left, down = bottom - top
+        guard across > width / 2, across < width * 19 / 20, abs(across - down) <= width / 32,
+              abs(left + right - width + 1) <= width / 16,
+              abs(top + bottom - height + 1) <= height / 16 else { return nil }
+        let cx = Double(left + right) / 2, cy = Double(top + bottom) / 2
+        let radius = Double(across + down) / 4
+
+        // Colour all the way round, just inside the edge.
+        var ring = 0
+        for step in 0..<90 {
+            let angle = Double(step) / 90 * 2 * Double.pi
+            let x = Int((cx + cos(angle) * radius * 0.96).rounded())
+            let y = Int((cy + sin(angle) * radius * 0.96).rounded())
+            if coloured(source[y * width + x]) { ring += 1 }
+        }
+        guard ring >= 84 else { return nil }
+        // And filled: a ring-shaped logo is mostly white in the middle.
+        var total = 0, filled = 0
+        for y in top...bottom {
+            for x in left...right {
+                let dx = Double(x) - cx, dy = Double(y) - cy
+                guard dx * dx + dy * dy < radius * radius * 0.9 else { continue }
+                total += 1
+                if coloured(source[y * width + x]) { filled += 1 }
+            }
+        }
+        guard filled * 100 > total * 75 else { return nil }
+        return (cx, cy, radius - 0.5)
     }
 
     /// How far a point is inside the icon's rounded outline.

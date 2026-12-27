@@ -1,10 +1,10 @@
 const api = globalThis.browser ?? globalThis.chrome;
 const SERVER = "https://prism-bridge.kenbob.workers.dev";
-const AGAIN = 4 * 60 * 1000; // the same site is only repeated this often
+const AGAIN = 20 * 1000; // a page often reports itself more than once
 
 const messages = {
   200: (host) => `Showing ${host}`,
-  403: () => "Turn on Website detection in Prism, or copy the code again.",
+  403: () => "Turn on Website detection in Prism, or tap Connect Safari again.",
   409: () => "Turn on Stay online in Prism and send a status.",
 };
 

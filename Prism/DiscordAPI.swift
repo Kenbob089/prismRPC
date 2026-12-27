@@ -420,8 +420,11 @@ actor DiscordAPI {
                         rotation.append(turn)
                     }
                 }
+                let browser = PrismStorage.siteDetection && AppStatus.isSafari(config)
+                let icon = PrismStorage.siteDetection ? await Self.safariIcon(browser ? config : nil) : nil
                 try await StayOnline.start(activity, session: current, token: token, minutes: minutes,
-                                           rotation: rotation, interval: PrismStorage.rotationMinutes * 60)
+                                           rotation: rotation, interval: PrismStorage.rotationMinutes * 60,
+                                           browser: browser, icon: icon)
             } else if PrismStorage.stayUntil != nil {
                 try await StayOnline.stop(token: token, keepStatus: true)
             }
@@ -520,6 +523,27 @@ actor DiscordAPI {
         }
         #endif
         return rounded ? await IconShape.rounded(raw) : raw
+    }
+
+    /// Safari's picture for website statuses, in the chosen icon style.
+    private static func safariIcon(_ showing: PresenceConfig?) async -> String? {
+        var look = PresenceConfig()
+        look.platform = "ios"
+        look.roundIcon = showing?.roundIcon
+        look.largeImage = showing?.largeImage ?? ""
+        if !look.largeImage.hasPrefix("https://") {
+            look.largeImage = await AppCatalog.lookup("Safari")?.iconURL ?? ""
+        }
+        guard look.largeImage.hasPrefix("https://") else { return nil }
+        // Only the main status decides whether icons need redoing.
+        let shownDark = PrismStorage.sentDarkIcon
+        defer { PrismStorage.sentDarkIcon = shownDark }
+        return await styledIcon(look)
+    }
+
+    /// The address that connects Safari's extension to this account.
+    func safariConnectURL() async throws -> URL {
+        try await StayOnline.connectPage(token: try await accessToken())
     }
 
     // MARK: Images

@@ -11,7 +11,9 @@ struct SettingsView: View {
     @AppStorage("prism.richApps") var richApps = false
     @AppStorage("prism.keepCountdowns") var keepCountdowns = false
     @AppStorage("prism.siteDetection") var siteDetection = false
-    @State var copiedCode = false
+    @State var connecting = false
+    @State var connectError: String?
+    @Environment(\.openURL) var openURL
     @State var minutes = PrismStorage.rotationMinutes
     @State var chosen = Set(PrismStorage.rotationPresets)
 
@@ -168,33 +170,41 @@ struct SettingsView: View {
         GlassCard("Website detection", icon: "safari.fill") {
             Toggle("Show the website I'm on (Safari)", isOn: $siteDetection)
                 .prismToggle()
-                .onChange(of: siteDetection) { _, _ in
-                    Task { await syncService.setStayOnline(minutes: syncService.stayMinutes) }
+                .onChange(of: siteDetection) { _, on in
+                    // The server is what changes the status, so this needs Stay online.
+                    let minutes = on && syncService.stayMinutes == 0 ? 1440 : syncService.stayMinutes
+                    Task { await syncService.setStayOnline(minutes: minutes) }
                 }
             if siteDetection {
-                if syncService.stayMinutes == 0 {
-                    Text("Turn on Stay online in the Presence tab first. The server is what changes your status.")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                Button(connecting ? "Connecting..." : "Connect Safari") { connectSafari() }
+                    .buttonStyle(PrismButtonStyle())
+                    .disabled(connecting || !syncService.isConnected)
+                if let connectError {
+                    Text(connectError).font(.footnote).foregroundStyle(.red)
                 }
-                Text("1. In the iOS Settings app, open Apps, Safari, Extensions, turn on Prism Websites and allow it on all websites.\n2. Copy your code below.\n3. In Safari, open the Prism Websites extension and paste the code.")
+                Text("First time: in the iOS Settings app, open Apps, Safari, Extensions, turn on Prism Websites and allow it on all websites. Then tap Connect Safari and choose OK on the page that opens. It only needs doing once.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Button(copiedCode ? "Copied" : "Copy code") {
-                    UIPasteboard.general.string = PrismStorage.stayKey
-                    copiedCode = PrismStorage.stayKey != nil
-                }
-                .buttonStyle(PrismButtonStyle())
-                .disabled(syncService.stayUntil == nil)
-                if syncService.stayUntil == nil {
-                    Text("The code appears once Stay online has a status to keep.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                Text("Websites show while Stay online is on and Prism has a status up. Turning this on switches Stay online to 24 hours if it was off.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-            Text("While you browse, only the site's name (like example.com) goes to the Prism server and shows on Discord. Private tabs are left out. Your usual status returns 10 minutes after you stop. The extension is a second add-on, so it may use another of your sideloading app IDs.")
+            Text("The site's name (like example.com) goes to the Prism server and shows on Discord, and Google supplies the site's little icon. Private tabs are left out. Your usual status returns 10 minutes after you stop.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private func connectSafari() {
+        connecting = true
+        connectError = nil
+        Task {
+            do {
+                openURL(try await DiscordAPI.shared.safariConnectURL())
+            } catch {
+                connectError = error.localizedDescription
+            }
+            connecting = false
         }
     }
 
