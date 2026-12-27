@@ -34,9 +34,21 @@
     if (document.visibilityState !== "visible" || !location.hostname) return;
     Promise.resolve(api.runtime.sendMessage({ host: location.hostname })).catch(() => {});
   };
-  document.addEventListener("visibilitychange", report);
-  window.addEventListener("pageshow", report);
+  // Said again shortly after, in case leaving another app cleared the status meanwhile.
+  let again;
+  const arrive = () => {
+    report();
+    clearTimeout(again);
+    again = setTimeout(report, 8000);
+  };
+  // The popup asks which site this is, and has it reported after a switch is flipped.
+  api.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.ask === "host") reply(location.hostname);
+    if (message?.ask === "report") report();
+  });
+  document.addEventListener("visibilitychange", arrive);
+  window.addEventListener("pageshow", arrive);
   // The status lasts ten minutes, so keep it while the page stays open.
   setInterval(report, 4 * 60 * 1000);
-  report();
+  arrive();
 })();

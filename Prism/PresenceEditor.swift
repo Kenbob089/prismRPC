@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The full set of RPC controls, shared by the Presence tab and the preset editor.
 struct PresenceEditor: View {
+    @State var choosingZone = false
     @Binding var config: PresenceConfig
     var onAppPicked: (() -> Void)? = nil
     /// Off in the preset editor, so one preset isn't filled from another.
@@ -120,7 +121,48 @@ struct PresenceEditor: View {
                 }
                 .pickerStyle(.menu)
             }
+            if config.timerMode == .clock {
+                clockSettings
+            }
         }
+    }
+
+    @ViewBuilder
+    private var clockSettings: some View {
+        Button {
+            choosingZone = true
+        } label: {
+            HStack {
+                Text("Time zone").foregroundStyle(.primary)
+                Spacer()
+                Text(config.clockZone.isEmpty ? "This device" : ZonePicker.name(config.clockZone))
+                Image(systemName: "chevron.right").font(.footnote)
+            }
+        }
+        .sheet(isPresented: $choosingZone) {
+            ZonePicker(zone: $config.clockZone).prismAppearance()
+        }
+        DatePicker("Time shown", selection: clockTime, displayedComponents: .hourAndMinute)
+        if config.clockShift != 0 {
+            Button("Use the real time") { config.clockShift = 0 }
+        }
+        Text("Discord shows it as the elapsed timer, like 14:05:00.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    private var clockTime: Binding<Date> {
+        Binding(
+            get: {
+                let seconds = config.clockSeconds()
+                return Calendar.current.date(bySettingHour: seconds / 3600, minute: seconds % 3600 / 60,
+                                             second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let time = Calendar.current.dateComponents([.hour, .minute], from: date)
+                config.setClock(hour: time.hour ?? 0, minute: time.minute ?? 0)
+            }
+        )
     }
 
     private var partyCard: some View {
@@ -300,5 +342,52 @@ struct ImageField: View {
         Label(text, systemImage: icon)
             .font(.caption)
             .foregroundStyle(color)
+    }
+}
+
+/// Every time zone, searchable by city.
+private struct ZonePicker: View {
+    @Binding var zone: String
+    @Environment(\.dismiss) var dismiss
+    @State var term = ""
+
+    static func name(_ identifier: String) -> String {
+        identifier.replacingOccurrences(of: "_", with: " ")
+    }
+
+    private var zones: [String] {
+        let wanted = term.trimmed.lowercased()
+        let all = TimeZone.knownTimeZoneIdentifiers
+        return wanted.isEmpty ? all : all.filter { Self.name($0).lowercased().contains(wanted) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if term.trimmed.isEmpty { row("", "This device") }
+                ForEach(zones, id: \.self) { row($0, Self.name($0)) }
+            }
+            .navigationTitle("Time zone")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $term, placement: .navigationBarDrawer(displayMode: .always), prompt: "City")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func row(_ id: String, _ label: String) -> some View {
+        Button {
+            zone = id
+            dismiss()
+        } label: {
+            HStack {
+                Text(label).foregroundStyle(.primary)
+                Spacer()
+                if zone == id { Image(systemName: "checkmark") }
+            }
+        }
     }
 }

@@ -213,7 +213,11 @@ struct PresencePreviewCard: View {
         let passed = max(0, Int(now.timeIntervalSince(start)))
         let total = max(1, config.countdownSeconds)
 
-        if config.timerMode == .countdown && (config.activityType == .listening || config.activityType == .watching) {
+        if config.timerMode == .clock {
+            Label(Self.clock(config.clockSeconds(at: now)), systemImage: timerIcon)
+                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .foregroundStyle(Self.live)
+        } else if config.timerMode == .countdown && (config.activityType == .listening || config.activityType == .watching) {
             HStack(spacing: 6) {
                 Text(Self.clock(min(passed, total)))
                 ProgressView(value: Double(min(passed, total)), total: Double(total))

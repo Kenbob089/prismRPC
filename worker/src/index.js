@@ -47,13 +47,23 @@ async function endSession(env, token, session) {
   }
 }
 
+// A local-time clock counts from midnight, so it starts over each day.
+function rolled(activity) {
+  const start = Number(activity.timestamps?.start);
+  const days = Math.floor((Date.now() - start) / 86400000);
+  if (!(days > 0)) return activity;
+  return { ...activity, timestamps: { ...activity.timestamps, start: String(start + days * 86400000) } };
+}
+
 // With a rotation, which entry is due now. Its timer restarts with each turn.
 function activityNow(record) {
   if (record.site && Date.now() < record.site.until) return record.site.activity;
-  if (!record.rotation) return record.activity;
+  if (!record.rotation) return record.clock ? rolled(record.activity) : record.activity;
   const step = record.interval * 1000;
   const turn = Math.floor((Date.now() - record.startedAt) / step);
-  const activity = record.rotation[turn % record.rotation.length];
+  const index = turn % record.rotation.length;
+  const activity = record.rotation[index];
+  if (record.clocks?.[index]) return rolled(activity);
   if (!activity.timestamps) return activity;
   const timestamps = {};
   for (const [key, value] of Object.entries(activity.timestamps)) {
@@ -68,14 +78,14 @@ function plain({ name, platform, details, state, timestamps }) {
 }
 
 // A website's status: Safari large, the site's own icon small, and its name below.
-function visit(record, name, at, started = at) {
+function visit(icon, name, at, started) {
   const favicon = "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL" +
     `&url=https://${name}&size=128`;
   const activity = {
     name: "Safari", type: 0, application_id: CLIENT_ID, platform: "ios", details: name,
     timestamps: { start: String(started) },
     assets: {
-      ...(record.icon ? { large_image: record.icon, large_text: "Safari" } : {}),
+      ...(icon ? { large_image: icon, large_text: "Safari" } : {}),
       small_image: favicon, small_text: name,
     },
   };
@@ -113,11 +123,8 @@ export class StayOnline extends DurableObject {
       extends: old?.extends ?? false,
       rev: crypto.randomUUID(),
     };
-    // Opening Safari sends its plain status. A website just seen is worth more.
-    const seen = await this.ctx.storage.get("seen");
-    if (record.sites && record.browser && seen && now - seen.at < SITE_MS) {
-      record.site = visit(record, seen.name, seen.at);
-    }
+    // A website on screen stays through a renewal of the same status.
+    if (same && old.site && now < old.site.until) record.site = old.site;
     await this.ctx.storage.put("record", record);
     await this.ctx.storage.setAlarm(record.site ? now + SITE_GAP_MS : nextAlarm(record));
     await this.note("Started");
@@ -141,27 +148,89 @@ export class StayOnline extends DurableObject {
     return Boolean(key) && key === (await this.ctx.storage.get("key"));
   }
 
-  // The website Safari says is open. It takes over the status for a while.
+  // What Prism last sent, and a sign-in to show websites with, while the user
+  // has website detection on. No Stay online needed.
+  async watch(next) {
+    const now = Date.now();
+    const old = await this.ctx.storage.get("watch");
+    const same = Boolean(old) && ((next.session && old.session === next.session) ||
+      JSON.stringify(old.activity) === JSON.stringify(next.activity));
+    await this.ctx.storage.put("watch", { ...next, at: now });
+    const record = await this.ctx.storage.get("record");
+    if (!same) {
+      // A different status means the user has moved on, so the browsing clock restarts.
+      await this.ctx.storage.delete("seen");
+      if (record?.own) await this.discard(record);
+    } else if (record?.site && now < record.site.until) {
+      // Prism has just re-sent its own status over the website, so send that again.
+      if (record.own) {
+        await this.ctx.storage.put("record", { ...record, activity: next.activity, session: next.session,
+          postedAt: now, base: now + LIFE_MS, rev: crypto.randomUUID() });
+      }
+      await this.ctx.storage.setAlarm(now + SITE_GAP_MS);
+    }
+    return this.key();
+  }
+
+  async unwatch() {
+    await this.ctx.storage.delete(["watch", "seen"]);
+    const record = await this.ctx.storage.get("record");
+    if (record?.own) await this.discard(record);
+    else if (record?.site) await this.leave(record);
+  }
+
+  // Ends a status that only existed to show a website.
+  async discard(record) {
+    await this.wipe();
+    if (record.session) await this.end(record.token, record.session);
+  }
+
+  // Back to whatever was showing before the website.
+  async leave(record) {
+    const next = { ...record, rev: crypto.randomUUID() };
+    if (record.own) next.site = { ...record.site, until: 0 };
+    else delete next.site;
+    await this.ctx.storage.put("record", next);
+    await this.ctx.storage.setAlarm(Date.now());
+  }
+
+  // The website Safari says is open (or null on leaving). It takes over for a while.
   async site(key, host) {
     if (!(await this.holds(key))) return 403;
     const now = Date.now();
+    const watch = await this.ctx.storage.get("watch");
+    if (!watch || watch.expires * 1000 <= now) return 403;
+    let record = await this.ctx.storage.get("record");
+    if (host === null) {
+      if (record?.site) await this.leave(record);
+      return 200;
+    }
     const name = host.toLowerCase().replace(/^www\./, "");
-    // Kept apart from the status, which is replaced each time Prism sends one.
-    await this.ctx.storage.put("seen", { name, at: now });
-    const record = await this.ctx.storage.get("record");
-    if (!record) return 409;
-    if (!record.sites) return 403;
+    // The clock carries on from site to site, and starts again after a break.
+    const seen = await this.ctx.storage.get("seen");
+    const since = seen && now - seen.at < SITE_MS ? seen.since : now;
+    await this.ctx.storage.put("seen", { at: now, since });
+    const fresh = !record;
+    if (fresh) {
+      const live = Boolean(watch.session) && now - watch.at < LIFE_MS;
+      record = {
+        own: true, token: watch.token,
+        session: live ? watch.session : null, activity: live ? watch.activity : null,
+        until: Math.floor(Math.min(watch.expires, now / 1000 + MAX_STAY_S)),
+        startedAt: now, postedAt: live ? watch.at : 0, createdAt: live ? watch.at : now,
+        base: live ? watch.at + LIFE_MS : 0, made: false, extends: false, rev: crypto.randomUUID(),
+      };
+    }
     // A video that is still playing stays.
-    if (record.activity.type === 3 && Number(record.activity.timestamps?.end) > now) return 200;
+    if (record.activity?.type === 3 && Number(record.activity.timestamps?.end) > now) return 200;
     const old = record.site;
-    const same = old?.name === name && now < old.until;
-    const started = same ? Number(old.activity.timestamps.start) : now;
-    const next = { ...record, site: visit(record, name, now, started) };
+    const same = old?.activity.details === name && now < old.until;
+    const next = { ...record, site: visit(watch.icon, name, now, since) };
     // A new site needs sending, and anything already being sent is out of date.
     if (!same) next.rev = crypto.randomUUID();
     await this.ctx.storage.put("record", next);
     // Never later than what was already due, so a renewal isn't pushed back.
-    const due = await this.ctx.storage.getAlarm();
+    const due = fresh ? null : await this.ctx.storage.getAlarm();
     const wanted = same ? next.site.until : Math.max(now, record.postedAt + SITE_GAP_MS);
     if (!due || wanted < due) await this.ctx.storage.setAlarm(wanted);
     return 200;
@@ -212,7 +281,8 @@ export class StayOnline extends DurableObject {
   async report() {
     const record = await this.ctx.storage.get("record");
     const events = (await this.ctx.storage.get("events")) ?? [];
-    return { active: Boolean(record), until: record?.until ?? null, events };
+    const keeping = Boolean(record) && !record.own;
+    return { active: keeping, until: keeping ? record.until : null, events };
   }
 
   async alarm() {
@@ -227,6 +297,22 @@ export class StayOnline extends DurableObject {
       await this.wipe();
       await this.note("Time was up, so the status was removed");
       await this.end(record.token, record.session);
+      return;
+    }
+
+    // With the website gone, put back what was there, or take the status down.
+    if (record.own && !(record.site && Date.now() < record.site.until)) {
+      if (record.activity && record.session && Date.now() < record.base) {
+        await this.wipe();
+        try {
+          await discord(this.env, "/users/@me/headless-sessions", record.token,
+            { activities: [record.activity], token: record.session });
+        } catch {
+          await this.end(record.token, record.session);
+        }
+      } else {
+        await this.discard(record);
+      }
       return;
     }
 
@@ -424,12 +510,12 @@ async function site(request, env) {
   const text = await request.text();
   let host;
   try {
-    host = text.length <= 500 ? JSON.parse(text).host : null;
+    host = text.length <= 500 ? JSON.parse(text).host : undefined;
   } catch {
-    host = null;
+    host = undefined;
   }
-  // A site's name only: no paths, searches or sign-in details.
-  if (typeof host !== "string" || host.length > 100 || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host)) {
+  // A site's name only (no paths, searches or sign-in details), or null on leaving.
+  if (host !== null && !(typeof host === "string" && host.length <= 100 && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host))) {
     return reply(400);
   }
   return reply(await env.STAY.get(env.STAY.idFromName(userId)).site(key, host));
@@ -450,6 +536,34 @@ const connectPage = () => new Response(`<!doctype html><html><head><meta charset
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
   },
 });
+
+const validActivity = (a) => typeof a?.application_id === "string" && /^\d{17,20}$/.test(a.application_id);
+
+// Prism turns website detection on (and keeps it current), or off.
+async function watch(request, env) {
+  if (request.method !== "PUT" && request.method !== "DELETE") return json({ error: "not_found" }, 404);
+  const who = await authenticate(request, env);
+  if (who.error) return who.error;
+  const user = env.STAY.get(env.STAY.idFromName(who.userId));
+  if (request.method === "DELETE") {
+    await user.unwatch();
+    return json({ ok: true });
+  }
+  const text = await request.text();
+  if (text.length > MAX_BODY) return json({ error: "too_large" }, 413);
+  let body;
+  try {
+    body = JSON.parse(text) ?? {};
+  } catch {
+    return json({ error: "invalid_body" }, 400);
+  }
+  const activity = validActivity(body.activity) ? body.activity : null;
+  const session = activity && typeof body.session === "string" && body.session ? body.session : null;
+  const icon = typeof body.icon === "string" && body.icon.startsWith("https://") && body.icon.length <= 300
+    ? body.icon : undefined;
+  const key = await user.watch({ token: who.token, expires: who.expires, activity, session, icon });
+  return json({ ok: true, key: `${who.userId}.${key}` });
+}
 
 // Accepts only Discord tokens that were issued to Prism.
 async function authenticate(request, env) {
@@ -517,6 +631,7 @@ export default {
         const key = await env.STAY.get(env.STAY.idFromName(who.userId)).key();
         return json({ key: `${who.userId}.${key}` });
       }
+      if (url.pathname === "/watch") return await watch(request, env);
       if (url.pathname !== "/stay") return json({ error: "not_found" }, 404);
 
       // Stopping with the key from starting needs no help from Discord, which
@@ -554,14 +669,13 @@ export default {
       const { activity, session } = body ?? {};
       // Prism can post as one of Discord's games, so any application ID is fine.
       // The token has already been checked to be Prism's.
-      const valid = (a) => typeof a?.application_id === "string" && /^\d{17,20}$/.test(a.application_id);
       const rotation = body?.rotation;
       const interval = Math.floor(Number(body?.interval));
       if (rotation !== undefined && !(Array.isArray(rotation) && rotation.length > 1 &&
-          rotation.length <= MAX_ROTATION && rotation.every(valid) && interval >= 60 && interval <= 86400)) {
+          rotation.length <= MAX_ROTATION && rotation.every(validActivity) && interval >= 60 && interval <= 86400)) {
         return json({ error: "invalid_body" }, 400);
       }
-      if (!valid(activity) || typeof session !== "string" || !session) {
+      if (!validActivity(activity) || typeof session !== "string" || !session) {
         return json({ error: "invalid_body" }, 400);
       }
       const now = Date.now() / 1000;
@@ -572,11 +686,9 @@ export default {
       const videoEnd = !rotation && activity.type === 3 ? Math.ceil(Number(activity.timestamps?.end) / 1000) : 0;
       const stop = videoEnd > now ? Math.min(until, videoEnd + 60) : until;
 
-      const sites = body.sites === true;
-      const browser = body.browser === true;
-      const icon = typeof body.icon === "string" && body.icon.startsWith("https://") && body.icon.length <= 300
-        ? body.icon : undefined;
-      const key = await user.start({ token: auth.token, session, activity, until: stop, sites, browser, icon, ...(rotation ? { rotation, interval } : {}) });
+      const clock = body.clock === true;
+      const clocks = Array.isArray(body.clocks) ? body.clocks.slice(0, MAX_ROTATION) : undefined;
+      const key = await user.start({ token: auth.token, session, activity, until: stop, clock, ...(rotation ? { rotation, interval, clocks } : {}) });
       return json({ ok: true, until: stop, key: `${auth.userId}.${key}` });
     } catch (error) {
       console.error(error.message);

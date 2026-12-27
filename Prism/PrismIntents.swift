@@ -23,13 +23,15 @@ enum IntentTimerMode: String, AppEnum {
     case off = "none"
     case elapsed = "elapsed"
     case countdown = "countdown"
+    case clock = "clock"
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Timer Mode"
 
     static var caseDisplayRepresentations: [IntentTimerMode: DisplayRepresentation] = [
         .off: "None",
         .elapsed: "Elapsed",
-        .countdown: "Countdown"
+        .countdown: "Countdown",
+        .clock: "Local Time"
     ]
 }
 
@@ -161,6 +163,10 @@ struct SetAppStatusIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let message = try await reporting("Set Status to App \(app)") {
+            // With website detection on, the Safari extension looks after Safari.
+            if PrismStorage.siteDetection && app.trimmed.lowercased() == "safari" {
+                return "Website detection looks after Safari."
+            }
             // Opening YouTube shouldn't replace the video you shared.
             if app.trimmed.lowercased() == "youtube", let video = PrismStorage.currentVideo() {
                 try await DiscordAPI.commit(video)
@@ -383,6 +389,11 @@ struct ClearPresenceIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // Switching apps can run "closed" just before or after "opened". Wait, and
         // give way to any newer status.
+        if PrismStorage.siteDetection, app?.trimmed.lowercased() == "safari",
+           !(PrismStorage.published.map(AppStatus.isSafari) ?? false) {
+            await StayOnline.leaveSite()
+            return .result(dialog: "Left Safari.")
+        }
         let generation = PrismStorage.generation
         try await Task.sleep(for: .seconds(4))
         guard generation == PrismStorage.generation else {

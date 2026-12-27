@@ -137,6 +137,11 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         // Don't re-send what was only just sent: that is how rate limits happen.
         let stale = lastSyncDate.map { Date().timeIntervalSince($0) > 5 * 60 } ?? true
         let restyle = needsRestyle
+        // Keeps the server's sign-in for websites fresh even with nothing showing.
+        if PrismStorage.siteDetection && PrismStorage.pending == nil && onDiscord == nil {
+            await setSiteDetection(true)
+            return
+        }
         guard PrismStorage.pending != nil || restyle || (PrismStorage.showing != nil && stale) else { return }
         await resend()
     }
@@ -201,6 +206,16 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         }
         refreshAccount()
         if PrismStorage.rotationOn && !PrismStorage.serverRotating { runRotation() }
+    }
+
+    func setSiteDetection(_ on: Bool) async {
+        lastError = nil
+        do {
+            try await DiscordAPI.shared.setSiteDetection(on)
+        } catch {
+            lastError = error.localizedDescription
+        }
+        refreshAccount()
     }
 
     // MARK: - Rotation
@@ -531,6 +546,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         retry?.cancel()
         Task {
             try? await DiscordAPI.shared.clear(everywhere: true)
+            await DiscordAPI.shared.stopWatching()
             await DiscordAPI.shared.revoke()
             PrismStorage.signOut()
             refreshAccount()

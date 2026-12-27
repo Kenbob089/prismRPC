@@ -57,6 +57,8 @@ enum PrismLink {
         if let value = first("smallimage", "small_image") { config.smallImage = value }
         if let value = first("smallimagetext", "small_image_text") { config.smallImageText = value }
 
+        if let zone = first("zone") { config.clockZone = zone }
+        if let shift = first("shift").flatMap(Int.init) { config.clockShift = shift % 86_400 }
         if let raw = first("timer"), let mode = TimerMode(rawValue: raw.lowercased()) {
             config.timerMode = mode
             timerChanged = true
@@ -110,6 +112,10 @@ enum PrismLink {
             URLQueryItem(name: "smallImageText", value: config.smallImageText),
             URLQueryItem(name: "timer", value: config.timerMode.rawValue)
         ]
+        if config.timerMode == .clock {
+            if !config.clockZone.isEmpty { items.append(URLQueryItem(name: "zone", value: config.clockZone)) }
+            if config.clockShift != 0 { items.append(URLQueryItem(name: "shift", value: String(config.clockShift))) }
+        }
         if config.timerMode == .countdown {
             items.append(URLQueryItem(name: "duration", value: String(config.countdownSeconds)))
         }

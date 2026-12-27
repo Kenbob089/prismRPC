@@ -66,12 +66,10 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "safari", title: "Websites on your status",
-                              text: "Connect Safari with one tap in Settings.")
-                    SplashRow(icon: "moon.fill", title: "Safari's dark icon",
-                              text: "No more white edge, and Discord matches Prism.")
-                    SplashRow(icon: "circle.lefthalf.filled", title: "Adaptive keeps up",
-                              text: "Switch light or dark and your status icon follows.")
+                    SplashRow(icon: "safari", title: "Better website detection",
+                              text: "No Stay online needed. Switch any site off in Safari.")
+                    SplashRow(icon: "clock.fill", title: "Clock timer",
+                              text: "Show the local time, in any time zone.")
                 }
                 .padding(24)
             }

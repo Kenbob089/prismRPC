@@ -131,7 +131,10 @@ struct DiscordActivity: Encodable, Equatable {
         details = text(safe.details)
         state = text(safe.state)
 
-        if safe.timerMode != .off {
+        if safe.timerMode == .clock {
+            // Counting from that zone's midnight makes the elapsed time read as the time of day.
+            timestamps = Timestamps(start: "\((Int(now.timeIntervalSince1970) - safe.clockSeconds(at: now)) * 1000)")
+        } else if safe.timerMode != .off {
             let start = Int((safe.timerStartedAt ?? now).timeIntervalSince1970)
             let end = safe.timerMode == .countdown ? start + safe.countdownSeconds : nil
             timestamps = Timestamps(start: "\(start * 1000)", end: end.map { "\($0 * 1000)" })
@@ -260,10 +263,12 @@ actor DiscordAPI {
 
     private func deliver(_ config: PresenceConfig, generation: Int, renewal: Bool) async throws {
         let minutes = PrismStorage.stayMinutes
+        // Website detection needs the server's copy of the sign-in to last too.
+        let held = PrismStorage.siteDetection ? max(minutes, 1440) : minutes
         var token = try await accessToken()
         // The server can only renew for as long as the token it holds is valid.
-        let wanted = min(TimeInterval(minutes * 60 + 600), 6 * 24 * 3600)
-        if minutes > 0, let expiry = PrismStorage.tokens?.expiresAt, expiry.timeIntervalSinceNow < wanted {
+        let wanted = min(TimeInterval(held * 60 + 600), 6 * 24 * 3600)
+        if held > 0, let expiry = PrismStorage.tokens?.expiresAt, expiry.timeIntervalSinceNow < wanted {
             token = try await accessToken(forceRefresh: true)
         }
         var sending = config
@@ -406,6 +411,7 @@ actor DiscordAPI {
         do {
             if minutes > 0, !config.isIdle, let current {
                 var rotation: [DiscordActivity] = []
+                var clocks: [Bool] = []
                 if PrismStorage.rotationOn {
                     let shownDark = PrismStorage.sentDarkIcon
                     defer { PrismStorage.sentDarkIcon = shownDark }
@@ -418,13 +424,12 @@ actor DiscordAPI {
                         var turn = DiscordActivity(item, applicationID: owner, assetIDs: await assetIDs(for: item))
                         if partyRefused { turn.showPartyInState() }
                         rotation.append(turn)
+                        clocks.append(item.timerMode == .clock)
                     }
                 }
-                let browser = PrismStorage.siteDetection && AppStatus.isSafari(config)
-                let icon = PrismStorage.siteDetection ? await Self.safariIcon(browser ? config : nil) : nil
                 try await StayOnline.start(activity, session: current, token: token, minutes: minutes,
                                            rotation: rotation, interval: PrismStorage.rotationMinutes * 60,
-                                           browser: browser, icon: icon)
+                                           clock: config.timerMode == .clock, clocks: clocks)
             } else if PrismStorage.stayUntil != nil {
                 try await StayOnline.stop(token: token, keepStatus: true)
             }
@@ -432,6 +437,41 @@ actor DiscordAPI {
             PrismStorage.notice = "Sent to Discord. " + error.localizedDescription
             PrismStorage.log("Error: \(error.localizedDescription)")
         }
+        await watchSites(activity, session: current, showing: config, token: token)
+    }
+
+    // MARK: Website detection
+
+    /// Keeps the server up to date while website detection is on.
+    private func watchSites(_ activity: DiscordActivity?, session: String?, showing: PresenceConfig?,
+                            token: String) async {
+        guard PrismStorage.siteDetection else { return }
+        do {
+            let icon = await Self.safariIcon(showing.flatMap { AppStatus.isSafari($0) ? $0 : nil })
+            try await StayOnline.watch(activity, session: session, icon: icon, token: token)
+        } catch {
+            PrismStorage.log("Error: website detection. \(error.localizedDescription)")
+        }
+    }
+
+    /// Applies a change to the Website detection switch.
+    func setSiteDetection(_ on: Bool) async throws {
+        PrismStorage.siteDetection = on
+        if !on {
+            try await StayOnline.unwatch(token: try await accessToken())
+        } else if PrismStorage.showing != nil {
+            try await renew()
+        } else {
+            let token = try await accessToken()
+            try await StayOnline.watch(nil, session: nil, icon: await Self.safariIcon(nil), token: token)
+        }
+    }
+
+    /// Signing out: the server forgets the sign-in it kept for websites.
+    func stopWatching() async {
+        guard PrismStorage.siteDetection || PrismStorage.stayKey != nil,
+              let token = try? await accessToken() else { return }
+        try? await StayOnline.unwatch(token: token)
     }
 
     /// Re-sends what should be showing: a status that failed, or else the current one.
@@ -465,6 +505,9 @@ actor DiscordAPI {
         defer { unlock() }
         do {
             try await remove(generation: generation, everywhere: everywhere)
+            if generation == PrismStorage.generation, PrismStorage.siteDetection, let token = try? await accessToken() {
+                await watchSites(nil, session: nil, showing: nil, token: token)
+            }
         } catch {
             if generation == PrismStorage.generation {
                 PrismStorage.pending = .idle
@@ -543,7 +586,8 @@ actor DiscordAPI {
 
     /// The address that connects Safari's extension to this account.
     func safariConnectURL() async throws -> URL {
-        try await StayOnline.connectPage(token: try await accessToken())
+        try await setSiteDetection(true)
+        return try StayOnline.connectPage()
     }
 
     // MARK: Images

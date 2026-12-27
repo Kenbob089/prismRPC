@@ -168,28 +168,26 @@ struct SettingsView: View {
 
     private var websiteCard: some View {
         GlassCard("Website detection", icon: "safari.fill") {
-            Toggle("Show the website I'm on (Safari)", isOn: $siteDetection)
-                .prismToggle()
-                .onChange(of: siteDetection) { _, on in
-                    // The server is what changes the status, so this needs Stay online.
-                    let minutes = on && syncService.stayMinutes == 0 ? 1440 : syncService.stayMinutes
-                    Task { await syncService.setStayOnline(minutes: minutes) }
+            Toggle("Show websites from Safari", isOn: Binding(
+                get: { siteDetection },
+                set: { on in
+                    siteDetection = on
+                    Task { await syncService.setSiteDetection(on) }
                 }
+            ))
+            .prismToggle()
             if siteDetection {
+                Text("In iOS Settings, open Apps, Safari, Extensions and allow Prism Websites on all websites. Then tap below, once.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 Button(connecting ? "Connecting..." : "Connect Safari") { connectSafari() }
                     .buttonStyle(PrismButtonStyle())
                     .disabled(connecting || !syncService.isConnected)
                 if let connectError {
                     Text(connectError).font(.footnote).foregroundStyle(.red)
                 }
-                Text("First time: in the iOS Settings app, open Apps, Safari, Extensions, turn on Prism Websites and allow it on all websites. Then tap Connect Safari and choose OK on the page that opens. It only needs doing once.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Text("Websites show while Stay online is on and Prism has a status up. Turning this on switches Stay online to 24 hours if it was off.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
-            Text("The site's name (like example.com) goes to the Prism server and shows on Discord, and Google supplies the site's little icon. Private tabs are left out. Your usual status returns 10 minutes after you stop.")
+            Text("Your status shows the site's name, like example.com. Prism's server keeps your sign-in while this is on, and Google supplies site icons.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

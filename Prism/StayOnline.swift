@@ -24,19 +24,16 @@ enum StayOnline {
 
     static func start(_ activity: DiscordActivity, session: String, token: String, minutes: Int,
                       rotation: [DiscordActivity] = [], interval: Int = 300,
-                      browser: Bool = false, icon: String? = nil) async throws {
+                      clock: Bool = false, clocks: [Bool] = []) async throws {
         struct Body: Encodable {
             let activity: DiscordActivity
             let session: String
             let until: Int
             let rotation: [DiscordActivity]?
             let interval: Int?
-            /// Lets Safari's extension put the website in the status.
-            let sites: Bool
-            /// The status is Safari's own, so a website takes its place.
-            let browser: Bool
-            /// Safari's picture, for the website status.
-            let icon: String?
+            /// Local-time clocks start over each midnight.
+            let clock: Bool
+            let clocks: [Bool]?
         }
         struct Reply: Decodable {
             let until: Int
@@ -47,8 +44,7 @@ enum StayOnline {
         let body = try JSONEncoder().encode(Body(activity: activity, session: session, until: until,
                                                  rotation: rotates ? rotation : nil,
                                                  interval: rotates ? interval : nil,
-                                                 sites: PrismStorage.siteDetection,
-                                                 browser: browser, icon: icon))
+                                                 clock: clock, clocks: rotates ? clocks : nil))
         let data = try await send("stay", method: "PUT", token: token, body: body)
         let reply = try? JSONDecoder().decode(Reply.self, from: data)
         if let key = reply?.key { PrismStorage.stayKey = key }
@@ -58,13 +54,40 @@ enum StayOnline {
         PrismStorage.log("Stay online until \(PrismStorage.stayUntil?.formatted(date: .abbreviated, time: .shortened) ?? "?")")
     }
 
-    /// The page that hands Safari's extension its code.
-    static func connectPage(token: String) async throws -> URL {
+    /// Tells the server what is showing, so websites can take over and hand back.
+    static func watch(_ activity: DiscordActivity?, session: String?, icon: String?, token: String) async throws {
+        struct Body: Encodable {
+            let activity: DiscordActivity?
+            let session: String?
+            let icon: String?
+        }
         struct Reply: Decodable { let key: String }
-        let data = try await send("site/key", method: "GET", token: token)
-        let key = try JSONDecoder().decode(Reply.self, from: data).key
-        PrismStorage.stayKey = key
-        guard let url = URL(string: "\(server)/connect#\(key)") else { throw Failure(status: 0) }
+        let body = try JSONEncoder().encode(Body(activity: activity, session: session, icon: icon))
+        let data = try await send("watch", method: "PUT", token: token, body: body)
+        if let reply = try? JSONDecoder().decode(Reply.self, from: data) { PrismStorage.stayKey = reply.key }
+    }
+
+    static func unwatch(token: String) async throws {
+        _ = try await send("watch", method: "DELETE", token: token)
+    }
+
+    /// Safari was closed, so the website status goes now instead of in ten minutes.
+    static func leaveSite() async {
+        guard let key = PrismStorage.stayKey, let url = URL(string: "\(server)/site") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 8
+        request.setValue(key, forHTTPHeaderField: "X-Prism-Key")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(#"{"host":null}"#.utf8)
+        _ = try? await URLSession.shared.data(for: request)
+    }
+
+    /// The page that hands Safari's extension its code.
+    static func connectPage() throws -> URL {
+        guard let key = PrismStorage.stayKey, let url = URL(string: "\(server)/connect#\(key)") else {
+            throw Failure(status: 0)
+        }
         return url
     }
 

@@ -20,6 +20,7 @@ enum TimerMode: String, CaseIterable, Identifiable, Codable {
     case off = "none"
     case elapsed = "elapsed"
     case countdown = "countdown"
+    case clock = "clock"
 
     var id: String { rawValue }
 
@@ -28,6 +29,7 @@ enum TimerMode: String, CaseIterable, Identifiable, Codable {
         case .off: return "None"
         case .elapsed: return "Elapsed"
         case .countdown: return "Countdown"
+        case .clock: return "Clock"
         }
     }
 }
@@ -60,6 +62,10 @@ struct PresenceConfig: Codable, Equatable {
     var timerMode = TimerMode.elapsed
     var countdownSeconds = 1800
     var timerStartedAt: Date?
+    /// The Clock timer's time zone, or empty for the device's own.
+    var clockZone = ""
+    /// How far the clock is set ahead of (or behind) that zone's real time, in seconds.
+    var clockShift = 0
     var partyEnabled = false
     var partyCurrent = 1
     var partyMax = 5
@@ -109,6 +115,8 @@ struct PresenceConfig: Codable, Equatable {
         timerMode = value(.timerMode, .elapsed)
         countdownSeconds = value(.countdownSeconds, 1800)
         timerStartedAt = (try? c.decodeIfPresent(Date.self, forKey: .timerStartedAt)) ?? nil
+        clockZone = value(.clockZone, "")
+        clockShift = value(.clockShift, 0)
         partyEnabled = value(.partyEnabled, false)
         partyCurrent = value(.partyCurrent, 1)
         partyMax = value(.partyMax, 5)
@@ -156,6 +164,25 @@ struct PresenceConfig: Codable, Equatable {
         } else {
             restartTimer(at: now)
         }
+    }
+
+    /// The time of day the Clock timer shows, in seconds since midnight.
+    func clockSeconds(at date: Date = Date()) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: clockZone) ?? .current
+        let time = calendar.dateComponents([.hour, .minute, .second], from: date)
+        let seconds = (time.hour ?? 0) * 3600 + (time.minute ?? 0) * 60 + (time.second ?? 0)
+        return ((seconds + clockShift % 86_400) % 86_400 + 86_400) % 86_400
+    }
+
+    /// Sets the clock to read this time of day now; it keeps ticking from there.
+    mutating func setClock(hour: Int, minute: Int, at date: Date = Date()) {
+        clockShift = 0
+        let real = clockSeconds(at: date)
+        var shift = hour * 3600 + minute * 60 - (real - real % 60)
+        if shift > 43_200 { shift -= 86_400 }
+        if shift <= -43_200 { shift += 86_400 }
+        clockShift = shift
     }
 
     mutating func restartTimer(at now: Date = Date()) {

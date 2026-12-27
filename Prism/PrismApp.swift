@@ -13,7 +13,8 @@ struct PrismApp: App {
             ContentView()
                 .environment(syncService)
                 .onOpenURL { url in
-                    syncService.handleIncomingURL(url)
+                    // The Safari extension's "Open Prism" only needs the app to open.
+                    if url.host != "open" { syncService.handleIncomingURL(url) }
                 }
         }
     }
