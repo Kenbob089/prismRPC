@@ -66,12 +66,14 @@ struct WhatsNewView: View {
                         Text("Prism \(AppVersion.current)").foregroundStyle(.secondary)
                     }
                     .padding(.top, 36)
-                    SplashRow(icon: "safari", title: "Websites follow your tabs",
-                              text: "Switching tabs updates your status, no reload needed.")
-                    SplashRow(icon: "gamecontroller.fill", title: "More game pictures",
-                              text: "Thousands more Quest icons, plus itch.io in game search.")
-                    SplashRow(icon: "globe", title: "Time zones with GMT",
-                              text: "See each zone's offset when setting the clock.")
+                    SplashRow(icon: "power", title: "Off switch and Pause",
+                              text: "Turn Prism off, or pause your status and pick it back up. Both work from Shortcuts.")
+                    SplashRow(icon: "crop", title: "Crop your pictures",
+                              text: "Frame a photo before it uploads.")
+                    SplashRow(icon: "person.2.fill", title: "Members list",
+                              text: "Choose whether it shows the title, details or state.")
+                    SplashRow(icon: "safari", title: "Websites don't linger",
+                              text: "They clear shortly after you leave Safari.")
                 }
                 .padding(24)
             }

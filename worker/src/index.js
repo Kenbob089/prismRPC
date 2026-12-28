@@ -18,6 +18,7 @@ const AFTER_MS = 15 * 1000;
 const EVENTS = 12;
 const SITE_MS = 10 * 60 * 1000; // how long a website shows after Safari last mentioned it
 const SITE_GAP_MS = 5 * 1000; // quick page changes are gathered into one update
+const LEAVE_MS = 20 * 1000; // how long a website stays after its page is left
 const KEEP = { user: 50, icon: 100 }; // pictures kept per person
 
 const api = (env) => env.DISCORD_API || "https://discord.com/api/v10";
@@ -78,15 +79,16 @@ function plain({ name, platform, details, state, timestamps }) {
 }
 
 // A website's status: Safari large, the site's own icon small, and its name below.
+// A hidden site (no name) is plain Safari.
 function visit(icon, name, at, started) {
-  const favicon = "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL" +
+  const favicon = name && "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL" +
     `&url=https://${name}&size=128`;
   const activity = {
-    name: "Safari", type: 0, application_id: CLIENT_ID, platform: "ios", details: name,
+    name: "Safari", type: 0, application_id: CLIENT_ID, platform: "ios", ...(name ? { details: name } : {}),
     timestamps: { start: String(started) },
     assets: {
       ...(icon ? { large_image: icon, large_text: "Safari" } : {}),
-      small_image: favicon, small_text: name,
+      ...(name ? { small_image: favicon, small_text: name } : {}),
     },
   };
   return { name, activity, until: at + SITE_MS };
@@ -194,7 +196,24 @@ export class StayOnline extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now());
   }
 
-  // The website Safari says is open (or null on leaving). It takes over for a while.
+  // The page showing this website was left. Another report soon after cancels this.
+  async away(key, host) {
+    if (!(await this.holds(key))) return 403;
+    const name = host?.toLowerCase().replace(/^www\./, "") ?? null;
+    const record = await this.ctx.storage.get("record");
+    const now = Date.now();
+    const until = now + LEAVE_MS;
+    if (!record?.site || record.site.name !== name || record.site.until <= until) return 200;
+    await this.ctx.storage.put("record", { ...record, site: { ...record.site, until } });
+    const seen = await this.ctx.storage.get("seen");
+    if (seen) await this.ctx.storage.put("seen", { ...seen, at: now });
+    const due = await this.ctx.storage.getAlarm();
+    if (!due || until < due) await this.ctx.storage.setAlarm(until);
+    return 200;
+  }
+
+  // The website Safari says is open: a name, "" for a hidden one, or null to
+  // leave at once. It takes over for a while.
   async site(key, host) {
     if (!(await this.holds(key))) return 403;
     const now = Date.now();
@@ -205,7 +224,7 @@ export class StayOnline extends DurableObject {
       if (record?.site) await this.leave(record);
       return 200;
     }
-    const name = host.toLowerCase().replace(/^www\./, "");
+    const name = host.toLowerCase().replace(/^www\./, "") || null;
     // The clock carries on from site to site, and starts again after a break.
     const seen = await this.ctx.storage.get("seen");
     const since = seen && now - seen.at < SITE_MS ? seen.since : now;
@@ -224,7 +243,7 @@ export class StayOnline extends DurableObject {
     // A video that is still playing stays.
     if (record.activity?.type === 3 && Number(record.activity.timestamps?.end) > now) return 200;
     const old = record.site;
-    const same = old?.activity.details === name && now < old.until;
+    const same = Boolean(old) && old.name === name && now < old.until;
     const next = { ...record, site: visit(watch.icon, name, now, since) };
     // A new site needs sending, and anything already being sent is out of date.
     if (!same) next.rev = crypto.randomUUID();
@@ -508,34 +527,67 @@ async function site(request, env) {
   const [userId, key] = (request.headers.get("X-Prism-Key") || "").split(".");
   if (!/^\d{1,24}$/.test(userId || "") || !key) return reply(403);
   const text = await request.text();
-  let host;
+  let body;
   try {
-    host = text.length <= 500 ? JSON.parse(text).host : undefined;
+    body = text.length <= 500 ? JSON.parse(text) : undefined;
   } catch {
-    host = undefined;
+    body = undefined;
   }
-  // A site's name only (no paths, searches or sign-in details), or null on leaving.
-  if (host !== null && !(typeof host === "string" && host.length <= 100 && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host))) {
-    return reply(400);
+  // A site's name only (no paths, searches or sign-in details).
+  const named = (host) =>
+    typeof host === "string" && host.length <= 100 && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host);
+  const user = env.STAY.get(env.STAY.idFromName(userId));
+  if (body && "left" in body) {
+    if (body.left !== null && !named(body.left)) return reply(400);
+    return reply(await user.away(key, body.left));
   }
-  return reply(await env.STAY.get(env.STAY.idFromName(userId)).site(key, host));
+  const host = body?.host;
+  if (host === null) return reply(await user.site(key, body.hidden === true ? "" : null));
+  if (!named(host)) return reply(400);
+  return reply(await user.site(key, host));
 }
 
-// Prism's "Connect Safari" opens this; the extension reads the code after the #,
-// which browsers never send to a server.
-const connectPage = () => new Response(`<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Connect Safari to Prism</title>
+// Lets the connect page say whether its link is real, changing nothing.
+async function checkKey(request, env) {
+  const [userId, key] = (request.headers.get("X-Prism-Key") || "").split(".");
+  const valid = /^\d{1,24}$/.test(userId || "") && Boolean(key) &&
+    (await env.STAY.get(env.STAY.idFromName(userId)).holds(key));
+  return json(valid ? { ok: true } : { error: "refused" }, valid ? 200 : 403);
+}
+
+const page = (title, body, script = "") => {
+  const nonce = crypto.randomUUID().replaceAll("-", "");
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
 <style>:root{color-scheme:light dark}body{font:-apple-system-body;font-family:system-ui;margin:0;padding:32px 20px;line-height:1.5}</style>
-</head><body><h2>Connect Safari to Prism</h2>
-<p id="prism">Not connected yet. In the iOS Settings app, open Apps, Safari, Extensions, turn on Prism Websites and allow it on all websites. Then reload this page.</p>
-</body></html>`, {
-  headers: {
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "no-store",
-    "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
-  },
-});
+</head><body>${body}${script ? `<script nonce="${nonce}">${script}</script>` : ""}</body></html>`, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; " +
+        `script-src 'nonce-${nonce}'; frame-ancestors 'none'`,
+    },
+  });
+};
+
+// Prism's "Connect Safari" opens this; the extension reads the code after the #,
+// which browsers don't send with the page. Without a real code it says so.
+const connectPage = () => page("Prism",
+  `<h2>Prism</h2>
+<p id="prism">This link isn't valid, or you don't have access. To connect Safari, open Prism and tap Connect Safari. If you already connected, you can close this page.</p>`,
+  `(async () => {
+  const code = location.hash.slice(1);
+  if (!/^\\d{1,24}\\.[0-9a-f-]{36}$/.test(code)) return;
+  const check = await fetch("/site/check", { headers: { "X-Prism-Key": code } });
+  const note = document.getElementById("prism");
+  if (check.ok && !note.dataset.done) {
+    note.textContent = "Not connected yet. In the iOS Settings app, open Apps, Safari, Extensions, turn on Prism Websites and allow it on all websites. Then reload this page.";
+  }
+})().catch(() => {});`);
+
+const statusPage = () => page("Prism server",
+  `<h2>Prism server</h2><p>\u{1F7E2} Online</p><p>There's nothing to do here. Use the Prism app.</p>`);
 
 const validActivity = (a) => typeof a?.application_id === "string" && /^\d{17,20}$/.test(a.application_id);
 
@@ -614,7 +666,10 @@ export default {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
     try {
-      if (route === "GET /") return json({ status: "ok", service: "prism-bridge", stayOnline: true });
+      if (route === "GET /") {
+        return request.headers.get("Accept")?.includes("text/html") ? statusPage()
+          : json({ status: "ok", service: "prism-bridge", stayOnline: true });
+      }
       if (request.method === "GET" && url.pathname.startsWith("/icon/")) return await roundedIcon(url.pathname, env);
       if ((request.method === "GET" || request.method === "HEAD") && url.pathname.startsWith("/img/")) {
         return await serveImage(url.pathname, env);
@@ -624,6 +679,7 @@ export default {
         return who.error ?? (await storeImage(request, url, env, who.userId));
       }
       if (route === "GET /connect") return connectPage();
+      if (route === "GET /site/check") return await checkKey(request, env);
       if (url.pathname === "/site") return await site(request, env);
       if (route === "GET /site/key") {
         const who = await authenticate(request, env);

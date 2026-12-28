@@ -24,6 +24,10 @@ enum TimerMode: String, CaseIterable, Identifiable, Codable {
 
     var id: String { rawValue }
 
+    /// What can be picked. `off` only remains for the cleared state and old saves,
+    /// since Discord shows an elapsed time either way.
+    static let choices: [TimerMode] = [.elapsed, .countdown, .clock]
+
     var label: String {
         switch self {
         case .off: return "None"
@@ -62,6 +66,10 @@ struct PresenceConfig: Codable, Equatable {
     var timerMode = TimerMode.elapsed
     var countdownSeconds = 1800
     var timerStartedAt: Date?
+    /// Where the Elapsed timer starts counting from, in seconds.
+    var elapsedStart = 0
+    /// What the members list names the status by: "name", "details" or "state".
+    var statusDisplay = "name"
     /// The Clock timer's time zone, or empty for the device's own.
     var clockZone = ""
     /// How far the clock is set ahead of (or behind) that zone's real time, in seconds.
@@ -83,11 +91,15 @@ struct PresenceConfig: Codable, Equatable {
 
     static let platforms: [(id: String, label: String)] = [
         ("ios", "iOS"), ("android", "Android"), ("desktop", "Desktop"), ("ps5", "PlayStation 5"),
-        ("ps4", "PlayStation 4"), ("xbox", "Xbox"), ("meta_quest", "Meta Quest"), ("embedded", "Embedded")
+        ("ps4", "PlayStation 4"), ("xbox", "Xbox"), ("meta_quest", "Meta Quest")
     ]
 
     static let maxButtons = 2
     static let maxCountdown = 86_399
+    static let maxElapsedStart = 99 * 3600 + 59 * 60
+    static let statusDisplays: [(id: String, label: String)] = [
+        ("name", "Title"), ("details", "Details"), ("state", "State")
+    ]
 
     static var idle: PresenceConfig {
         var config = PresenceConfig()
@@ -115,6 +127,8 @@ struct PresenceConfig: Codable, Equatable {
         timerMode = value(.timerMode, .elapsed)
         countdownSeconds = value(.countdownSeconds, 1800)
         timerStartedAt = (try? c.decodeIfPresent(Date.self, forKey: .timerStartedAt)) ?? nil
+        elapsedStart = value(.elapsedStart, 0)
+        statusDisplay = value(.statusDisplay, "name")
         clockZone = value(.clockZone, "")
         clockShift = value(.clockShift, 0)
         partyEnabled = value(.partyEnabled, false)
@@ -133,6 +147,9 @@ struct PresenceConfig: Codable, Equatable {
         // Discord refuses platforms it doesn't know, such as the old Samsung TV choice.
         if !Self.platforms.contains(where: { $0.id == platform }) { platform = "ios" }
         countdownSeconds = min(max(countdownSeconds, 1), Self.maxCountdown)
+        elapsedStart = min(max(elapsedStart, 0), Self.maxElapsedStart)
+        if !Self.statusDisplays.contains(where: { $0.id == statusDisplay }) { statusDisplay = "name" }
+        if timerMode == .off && !isIdle { timerMode = .elapsed }
         partyMax = min(max(partyMax, 1), 999)
         partyCurrent = min(max(partyCurrent, 1), partyMax)
         if buttons.count > Self.maxButtons {
@@ -151,14 +168,14 @@ struct PresenceConfig: Codable, Equatable {
         if timerMode == .off {
             timerStartedAt = nil
         } else if timerStartedAt == nil || isCountdownExpired(at: now) {
-            timerStartedAt = now
+            restartTimer(at: now)
         }
     }
 
     /// Re-sending the status that is already showing keeps its timer going.
     mutating func continueTimer(from shown: PresenceConfig?, at now: Date = Date()) {
         if let shown, shown.title == title, shown.timerMode == timerMode,
-           shown.countdownSeconds == countdownSeconds, let start = shown.timerStartedAt {
+           shown.countdownSeconds == countdownSeconds, shown.elapsedStart == elapsedStart, let start = shown.timerStartedAt {
             timerStartedAt = start
             ensureTimerRunning(at: now)
         } else {
@@ -186,7 +203,11 @@ struct PresenceConfig: Codable, Equatable {
     }
 
     mutating func restartTimer(at now: Date = Date()) {
-        timerStartedAt = timerMode == .off ? nil : now
+        switch timerMode {
+        case .off: timerStartedAt = nil
+        case .elapsed: timerStartedAt = now.addingTimeInterval(-TimeInterval(elapsedStart))
+        default: timerStartedAt = now
+        }
     }
 
     /// The same status, ignoring its timer.
@@ -201,6 +222,12 @@ struct PresenceConfig: Codable, Equatable {
         title == "Prism" && state == "Idle" && details.trimmed.isEmpty
             && largeImage.trimmed.isEmpty && timerMode == .off
     }
+}
+
+/// A status set aside by Pause, and when.
+struct PausedStatus: Codable, Equatable {
+    var config: PresenceConfig?
+    var at: Date
 }
 
 struct PresencePreset: Identifiable, Codable, Equatable {

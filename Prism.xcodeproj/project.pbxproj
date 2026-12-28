@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000740000000000000001 /* ItchSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000740000000000000001 /* ItchSearch.swift */; };
+		A10000750000000000000001 /* CropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000750000000000000001 /* CropView.swift */; };
 		A30000010000000000000001 /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* SafariWebExtensionHandler.swift */; };
 		A30000080000000000000001 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = B30000030000000000000001 /* manifest.json */; };
 		A30000090000000000000001 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = B30000040000000000000001 /* background.js */; };
@@ -87,6 +88,7 @@
 
 /* Begin PBXFileReference section */
 		B10000740000000000000001 /* ItchSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItchSearch.swift; sourceTree = "<group>"; };
+		B10000750000000000000001 /* CropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CropView.swift; sourceTree = "<group>"; };
 		B30000000000000000000001 /* PrismSafari.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PrismSafari.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B30000010000000000000001 /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
 		B30000020000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -198,6 +200,7 @@
 				B10000700000000000000001 /* DarkIcon.swift */,
 				B10000720000000000000001 /* StreamLink.swift */,
 				B10000740000000000000001 /* ItchSearch.swift */,
+				B10000750000000000000001 /* CropView.swift */,
 				B10000710000000000000001 /* ImageTools.swift */,
 				B10000610000000000000001 /* GameCatalog.swift */,
 				B10000620000000000000001 /* GameSearchSheet.swift */,
@@ -388,6 +391,7 @@
 				A10000700000000000000001 /* DarkIcon.swift in Sources */,
 				A10000720000000000000001 /* StreamLink.swift in Sources */,
 				A10000740000000000000001 /* ItchSearch.swift in Sources */,
+				A10000750000000000000001 /* CropView.swift in Sources */,
 				A10000710000000000000001 /* ImageTools.swift in Sources */,
 				A10000610000000000000001 /* GameCatalog.swift in Sources */,
 				A10000620000000000000001 /* GameSearchSheet.swift in Sources */,

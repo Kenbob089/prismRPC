@@ -20,7 +20,6 @@ enum IntentActivityType: String, AppEnum {
 }
 
 enum IntentTimerMode: String, AppEnum {
-    case off = "none"
     case elapsed = "elapsed"
     case countdown = "countdown"
     case clock = "clock"
@@ -28,10 +27,18 @@ enum IntentTimerMode: String, AppEnum {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Timer Mode"
 
     static var caseDisplayRepresentations: [IntentTimerMode: DisplayRepresentation] = [
-        .off: "None",
         .elapsed: "Elapsed",
         .countdown: "Countdown",
         .clock: "Local Time"
+    ]
+}
+
+enum IntentStatusDisplay: String, AppEnum {
+    case name, details, state
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Members List"
+    static var caseDisplayRepresentations: [IntentStatusDisplay: DisplayRepresentation] = [
+        .name: "Title", .details: "Details", .state: "State"
     ]
 }
 
@@ -87,8 +94,14 @@ enum PresetIntentError: LocalizedError, CustomLocalizedStringResourceConvertible
 }
 
 /// Logs each run and shows a failure inside the app too.
-private func reporting(_ name: String, _ work: () async throws -> String) async throws -> String {
+private func reporting(_ name: String, gated: Bool = true,
+                       _ work: () async throws -> String) async throws -> String {
     PrismStorage.log("Shortcut: \(name)")
+    // Turned off or paused: automations succeed quietly and change nothing.
+    if gated, let why = PrismStorage.holdReason {
+        PrismStorage.log("Skipped \(name): \(why)")
+        return "\(why) Nothing was changed."
+    }
     do {
         let message = try await work()
         PrismStorage.shortcutError = nil
@@ -101,26 +114,64 @@ private func reporting(_ name: String, _ work: () async throws -> String) async 
     }
 }
 
-enum StatusChoice: String, AppEnum {
-    case online, idle, dnd, invisible
+enum PowerChange: String, AppEnum {
+    case toggle, on, off
 
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Status"
-    static var caseDisplayRepresentations: [StatusChoice: DisplayRepresentation] = [
-        .online: "Online", .idle: "Idle", .dnd: "Do Not Disturb", .invisible: "Invisible"
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Change"
+    static var caseDisplayRepresentations: [PowerChange: DisplayRepresentation] = [
+        .toggle: "Toggle", .on: "Turn On", .off: "Turn Off"
     ]
 }
 
-struct SetPreviewStatusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Set Prism Preview Status"
-    static var description = IntentDescription("Changes the status dot Prism shows. It doesn't change your status on Discord.")
+struct PrismPowerIntent: AppIntent {
+    static var title: LocalizedStringResource = "Turn Prism On or Off"
+    static var description = IntentDescription("Off takes your status down and stops other Prism actions until it is on again.")
     static var openAppWhenRun: Bool = false
 
-    @Parameter(title: "Status")
-    var status: StatusChoice
+    @Parameter(title: "Change", default: .toggle)
+    var change: PowerChange
 
-    func perform() async throws -> some IntentResult {
-        PrismStorage.presenceStatus = status.rawValue
-        return .result()
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let message = try await reporting("Power", gated: false) {
+            let on = change == .toggle ? PrismStorage.disabled : change == .on
+            defer { NotificationCenter.default.post(name: .prismStoreChanged, object: nil) }
+            try await DiscordAPI.shared.setEnabled(on)
+            return on ? "Prism is on." : "Prism is off."
+        }
+        return .result(dialog: "\(message)")
+    }
+}
+
+enum PauseChange: String, AppEnum {
+    case toggle, pause, resume
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Change"
+    static var caseDisplayRepresentations: [PauseChange: DisplayRepresentation] = [
+        .toggle: "Toggle", .pause: "Pause", .resume: "Resume"
+    ]
+}
+
+struct PausePresenceIntent: AppIntent {
+    static var title: LocalizedStringResource = "Pause or Resume Prism Status"
+    static var description = IntentDescription("Hides your status for now, and brings it back where it left off.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Change", default: .toggle)
+    var change: PauseChange
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let message = try await reporting("Pause", gated: false) {
+            if PrismStorage.disabled { return "Prism is turned off." }
+            let pause = change == .toggle ? PrismStorage.paused == nil : change == .pause
+            defer { NotificationCenter.default.post(name: .prismStoreChanged, object: nil) }
+            if pause {
+                try await DiscordAPI.shared.pause()
+                return "Status paused."
+            }
+            try await DiscordAPI.shared.resume()
+            return "Status resumed."
+        }
+        return .result(dialog: "\(message)")
     }
 }
 
@@ -231,14 +282,14 @@ extension GameCatalog.Unavailable: CustomLocalizedStringResourceConvertible {
 }
 
 enum IntentPlatform: String, AppEnum {
-    case ios, android, desktop, ps5, ps4, xbox, embedded
+    case ios, android, desktop, ps5, ps4, xbox
     case metaQuest = "meta_quest"
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Platform"
 
     static var caseDisplayRepresentations: [IntentPlatform: DisplayRepresentation] = [
         .ios: "iOS", .android: "Android", .desktop: "Desktop", .ps5: "PlayStation 5",
-        .ps4: "PlayStation 4", .xbox: "Xbox", .embedded: "Embedded", .metaQuest: "Meta Quest"
+        .ps4: "PlayStation 4", .xbox: "Xbox", .metaQuest: "Meta Quest"
     ]
 }
 
@@ -297,12 +348,14 @@ struct UpdatePresenceIntent: AppIntent {
     @Parameter(title: "Small Image Tooltip")
     var smallImageText: String?
 
-    // Kept so shortcuts built with Prism 1.0 keep working. Timer Mode overrides it.
-    @Parameter(title: "Show Elapsed Timer", default: true)
-    var showElapsedTimer: Bool
-
     @Parameter(title: "Timer Mode")
     var timerMode: IntentTimerMode?
+
+    @Parameter(title: "Elapsed Starts At (Minutes)")
+    var elapsedStartMinutes: Int?
+
+    @Parameter(title: "Members List Shows")
+    var membersList: IntentStatusDisplay?
 
     @Parameter(title: "Countdown Minutes")
     var countdownMinutes: Int?
@@ -344,9 +397,9 @@ struct UpdatePresenceIntent: AppIntent {
 
         if let timerMode {
             config.timerMode = TimerMode(rawValue: timerMode.rawValue) ?? .elapsed
-        } else {
-            config.timerMode = showElapsedTimer ? .elapsed : .off
         }
+        config.elapsedStart = max(0, elapsedStartMinutes ?? 0) * 60
+        config.statusDisplay = membersList?.rawValue ?? "name"
         if let countdownMinutes {
             config.countdownSeconds = min(max(countdownMinutes, 1), 1439) * 60
         }
@@ -387,6 +440,7 @@ struct ClearPresenceIntent: AppIntent {
     var app: String?
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        if let why = PrismStorage.holdReason { return .result(dialog: "\(why)") }
         // Switching apps can run "closed" just before or after "opened". Wait, and
         // give way to any newer status.
         if PrismStorage.siteDetection, app?.trimmed.lowercased() == "safari",
@@ -473,6 +527,18 @@ struct PrismAppShortcuts: AppShortcutsProvider {
             phrases: ["Keep my presence alive in \(.applicationName)"],
             shortTitle: "Keep Alive",
             systemImageName: "arrow.clockwise"
+        )
+        AppShortcut(
+            intent: PrismPowerIntent(),
+            phrases: ["Turn \(.applicationName) on or off"],
+            shortTitle: "Prism On or Off",
+            systemImageName: "power"
+        )
+        AppShortcut(
+            intent: PausePresenceIntent(),
+            phrases: ["Pause my \(.applicationName) status"],
+            shortTitle: "Pause or Resume",
+            systemImageName: "pause.circle"
         )
         AppShortcut(
             intent: ClearPresenceIntent(),

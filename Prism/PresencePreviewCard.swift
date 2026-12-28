@@ -7,7 +7,6 @@ struct PresencePreviewCard: View {
     @State var previewStart = Date()
     @AppStorage("prism.roundIcons") var roundIcons = false
     @AppStorage("prism.iconStyle") var iconStyle = "light"
-    @AppStorage("prism.presenceStatus") var presence = "online"
     // Read so that the preview redraws after the device changes appearance.
     @Environment(\.scenePhase) var scenePhase
     @State var deviceDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
@@ -61,14 +60,8 @@ struct PresencePreviewCard: View {
                 .clipShape(Circle())
                 .id(syncService.avatarURL)
                 .overlay(alignment: .bottomTrailing) {
-                    Menu {
-                        Picker("Status shown here", selection: $presence) {
-                            ForEach(PresenceStatus.allCases) { Text($0.label).tag($0.rawValue) }
-                        }
-                    } label: {
-                        StatusDot(status: PresenceStatus(rawValue: presence) ?? .online, ring: Self.surface)
-                    }
-                    .accessibilityLabel("Status shown in the preview")
+                    StatusDot(ring: Self.surface)
+                        .accessibilityHidden(true)
                 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(syncService.connectedUsername ?? "Your name")
@@ -209,7 +202,7 @@ struct PresencePreviewCard: View {
 
     @ViewBuilder
     private func timerContent(at now: Date) -> some View {
-        let start = config.timerStartedAt ?? previewStart
+        let start = config.timerStartedAt ?? previewStart.addingTimeInterval(-TimeInterval(config.elapsedStart))
         let passed = max(0, Int(now.timeIntervalSince(start)))
         let total = max(1, config.countdownSeconds)
 

@@ -439,49 +439,15 @@ struct IconStylePicker: View {
     }
 }
 
-enum PresenceStatus: String, CaseIterable, Identifiable {
-    case online, idle, dnd, invisible
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .online: return "Online"
-        case .idle: return "Idle"
-        case .dnd: return "Do Not Disturb"
-        case .invisible: return "Invisible"
-        }
-    }
-}
-
-/// Discord's status marks, drawn from system symbols.
+/// Discord's online mark.
 struct StatusDot: View {
-    let status: PresenceStatus
     let ring: Color
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12, weight: .black))
-            .foregroundStyle(color)
+        Circle()
+            .fill(Color(red: 0.14, green: 0.65, blue: 0.35))
+            .frame(width: 12, height: 12)
             .padding(2.5)
             .background(ring, in: Circle())
-    }
-
-    private var symbol: String {
-        switch status {
-        case .online: return "circle.fill"
-        case .idle: return "moon.fill"
-        case .dnd: return "minus.circle.fill"
-        case .invisible: return "circle"
-        }
-    }
-
-    private var color: Color {
-        switch status {
-        case .online: return Color(hex: "#23A55A")
-        case .idle: return Color(hex: "#F0B232")
-        case .dnd: return Color(hex: "#F23F43")
-        case .invisible: return Color(hex: "#80848E")
-        }
     }
 }

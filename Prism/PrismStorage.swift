@@ -58,6 +58,23 @@ enum PrismStorage {
         set { defaults.set(newValue, forKey: "prism.stay.until") }
     }
 
+    /// Prism switched off entirely.
+    static var disabled: Bool {
+        get { defaults.bool(forKey: "prism.disabled") }
+        set { defaults.set(newValue, forKey: "prism.disabled") }
+    }
+
+    static var paused: PausedStatus? {
+        get { defaults.data(forKey: "prism.paused").flatMap { try? JSONDecoder().decode(PausedStatus.self, from: $0) } }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "prism.paused") }
+    }
+
+    /// Why shortcuts should leave the status alone right now, if they should.
+    static var holdReason: String? {
+        if disabled { return "Prism is turned off." }
+        return paused == nil ? nil : "Prism is paused."
+    }
+
     static var siteDetection: Bool {
         get { defaults.bool(forKey: "prism.siteDetection") }
         set { defaults.set(newValue, forKey: "prism.siteDetection") }
@@ -201,10 +218,6 @@ enum PrismStorage {
     }
 
     /// The dot on the preview. Discord doesn't let Prism read the real one.
-    static var presenceStatus: String {
-        get { defaults.string(forKey: "prism.presenceStatus") ?? "online" }
-        set { defaults.set(newValue, forKey: "prism.presenceStatus") }
-    }
 
     static var stayKey: String? {
         get { defaults.string(forKey: "prism.stayKey") }

@@ -14,6 +14,7 @@ struct PresenceView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: compact ? 10 : 16) {
+                    powerCard
                     connectionCard
                     if syncService.isConnected { stayCard }
                     PresencePreviewCard(config: service.config)
@@ -69,6 +70,40 @@ struct PresenceView: View {
                 Task { await syncService.refreshAppearance() }
             }
         )
+    }
+
+    private var powerCard: some View {
+        GlassCard {
+            Toggle(isOn: Binding(
+                get: { syncService.enabled },
+                set: { on in Task { await syncService.setEnabled(on) } }
+            )) {
+                Label("Prism status", systemImage: "power")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .prismToggle()
+            if !syncService.enabled {
+                Text("Off: nothing is shown, and shortcuts do nothing except turning Prism back on.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button {
+                    Task { await syncService.togglePause() }
+                } label: {
+                    Label(syncService.paused ? "Resume status" : "Pause status",
+                          systemImage: syncService.paused ? "play.fill" : "pause.fill")
+                        .frame(maxWidth: .infinity)
+                        .prismField()
+                }
+                .buttonStyle(.plain)
+                .disabled(syncService.isBusy || !syncService.isConnected)
+                if syncService.paused {
+                    Text("Paused: your status is hidden and shortcuts leave it alone. Resume carries on where it stopped.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     private var connectionCard: some View {
@@ -169,7 +204,7 @@ struct PresenceView: View {
                 }
             }
             .buttonStyle(PrismButtonStyle())
-            .disabled(syncService.isBusy || !syncService.isConnected)
+            .disabled(syncService.isBusy || !syncService.isConnected || !syncService.enabled)
 
             Button {
                 syncService.clearPresence()

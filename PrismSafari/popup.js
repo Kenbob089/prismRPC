@@ -1,7 +1,15 @@
 const api = globalThis.browser ?? globalThis.chrome;
 const element = (id) => document.getElementById(id);
 
+const SERVER = "https://prism-bridge.kenbob.workers.dev";
+
 async function show() {
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  if (tab?.url?.startsWith(`${SERVER}/`)) {
+    element("state").textContent = "Prism page";
+    element("status").textContent = "This is a Prism page, so it's ignored.";
+    return;
+  }
   const { code, last } = await api.storage.local.get(["code", "last"]);
   element("state").textContent = code ? "Connected to Prism" : "Not connected";
   element("status").textContent = code
@@ -20,7 +28,7 @@ async function siteSwitch() {
   } catch {
     return; // a start page or other page without a site
   }
-  if (!host) return;
+  if (!host || tab.url.startsWith(`${SERVER}/`)) return;
   const name = host.replace(/^www\./, "");
   const { off = [] } = await api.storage.local.get("off");
   element("host").textContent = `Show ${name}`;

@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 
 /// The full set of RPC controls, shared by the Presence tab and the preset editor.
 struct PresenceEditor: View {
@@ -75,12 +76,30 @@ struct PresenceEditor: View {
                         guard !Task.isCancelled, filled.streamURL == config.streamURL else { return }
                         config = filled
                     }
-                Text("Paste a Twitch or YouTube link and Prism fills in the rest, with a Watch button.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if StreamLink.source(config.streamURL) == nil {
+                    Label("Discord only shows Streaming with a Twitch or YouTube link. Without one it appears as Playing.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Prism fills in the rest from the link, with a Watch button.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             TextField("Details", text: $config.details).prismField()
             TextField("State", text: $config.state).prismField()
+            HStack {
+                Text("Members list shows")
+                Spacer()
+                Picker("Members list shows", selection: $config.statusDisplay) {
+                    ForEach(PresenceConfig.statusDisplays, id: \.id) { Text($0.label).tag($0.id) }
+                }
+                .pickerStyle(.menu)
+            }
+            Text(membersLine)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             HStack {
                 Text("Shows as played on")
                 Spacer()
@@ -104,10 +123,37 @@ struct PresenceEditor: View {
         }
     }
 
+    /// How the status reads beside your name in a server's members list.
+    private var membersLine: String {
+        let chosen = config.statusDisplay == "details" ? config.details
+            : config.statusDisplay == "state" ? config.state : config.title
+        let text = chosen.trimmed.isEmpty ? config.title : chosen
+        switch config.activityType {
+        case .playing: return "Reads as: Playing \(text)"
+        case .streaming: return "Reads as: Streaming \(text)"
+        case .listening: return "Reads as: Listening to \(text)"
+        case .watching: return "Reads as: Watching \(text)"
+        case .competing: return "Reads as: Competing in \(text)"
+        }
+    }
+
     private var timerCard: some View {
         GlassCard("Timer", icon: "timer") {
-            GlassSegmented(options: TimerMode.allCases.map { ($0, $0.label) }, selection: timerMode)
+            GlassSegmented(options: TimerMode.choices.map { ($0, $0.label) }, selection: timerMode)
 
+            if config.timerMode == .elapsed {
+                HStack {
+                    Text("Start from")
+                    Spacer()
+                    Picker("Hours", selection: startHours) {
+                        ForEach(0..<100, id: \.self) { Text("\($0) h").tag($0) }
+                    }
+                    Picker("Minutes", selection: startMinutes) {
+                        ForEach(0..<60, id: \.self) { Text("\($0) min").tag($0) }
+                    }
+                }
+                .pickerStyle(.menu)
+            }
             if config.timerMode == .countdown {
                 HStack {
                     Text("Duration")
@@ -223,7 +269,7 @@ struct PresenceEditor: View {
     // Changing the timer resets it; it starts again on the next sync.
     private var timerMode: Binding<TimerMode> {
         Binding(
-            get: { config.timerMode },
+            get: { config.timerMode == .off ? .elapsed : config.timerMode },
             set: { mode in
                 config.timerMode = mode
                 config.timerStartedAt = nil
@@ -250,6 +296,25 @@ struct PresenceEditor: View {
         config.timerStartedAt = nil
     }
 
+    private var startHours: Binding<Int> {
+        Binding(
+            get: { config.elapsedStart / 3600 },
+            set: { setStart($0 * 3600 + config.elapsedStart % 3600) }
+        )
+    }
+
+    private var startMinutes: Binding<Int> {
+        Binding(
+            get: { config.elapsedStart % 3600 / 60 },
+            set: { setStart(config.elapsedStart / 3600 * 3600 + $0 * 60) }
+        )
+    }
+
+    private func setStart(_ seconds: Int) {
+        config.elapsedStart = seconds
+        config.timerStartedAt = nil
+    }
+
     private var partyMax: Binding<Int> {
         Binding(
             get: { config.partyMax },
@@ -269,6 +334,7 @@ struct ImageField: View {
     @State var picked: PhotosPickerItem?
     @State var uploading = false
     @State var failure: String?
+    @State var cropping: CropItem?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -287,17 +353,23 @@ struct ImageField: View {
                 .disabled(uploading)
                 .onChange(of: picked) { _, item in
                     guard let item else { return }
-                    Task { await upload(item) }
+                    Task { await pick(item) }
                 }
                 if let failure {
                     Text(failure).font(.caption).foregroundStyle(.red)
                 }
-                TextField("Tooltip", text: $tooltip).prismField()
+                TextField("\(label) hover text", text: $tooltip).prismField()
             }
+        }
+        .sheet(item: $cropping) { item in
+            CropView(image: item.image) { data in
+                Task { await send(data) }
+            }
+            .prismAppearance()
         }
     }
 
-    private func upload(_ item: PhotosPickerItem) async {
+    private func pick(_ item: PhotosPickerItem) async {
         uploading = true
         failure = nil
         defer {
@@ -313,10 +385,30 @@ struct ImageField: View {
                 failure = "Pictures must be 5 MB or smaller."
                 return
             }
-            guard let picture = IconStyler.prepare(data) else {
-                failure = "Couldn't read that picture."
+            // Animations can't be cropped without losing the movement.
+            if [UInt8](data.prefix(3)) != [0x47, 0x49, 0x46] {
+                guard let image = UIImage(data: data) else {
+                    failure = "Couldn't read that picture."
+                    return
+                }
+                cropping = CropItem(image: image)
                 return
             }
+            await send(data)
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    private func send(_ data: Data) async {
+        uploading = true
+        failure = nil
+        defer { uploading = false }
+        guard let picture = IconStyler.prepare(data) else {
+            failure = "Couldn't read that picture."
+            return
+        }
+        do {
             value = try await DiscordAPI.shared.upload(picture.data, type: picture.type, kind: "user")
         } catch {
             failure = error.localizedDescription

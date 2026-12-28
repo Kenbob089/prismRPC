@@ -63,6 +63,11 @@ enum PrismLink {
             config.timerMode = mode
             timerChanged = true
         }
+        if let start = first("start").flatMap({ Int($0) }) {
+            config.elapsedStart = start
+            timerChanged = true
+        }
+        if let raw = first("show") { config.statusDisplay = raw.lowercased() }
         if let seconds = first("duration").flatMap({ Int($0) }) {
             config.countdownSeconds = min(max(seconds, 1), PresenceConfig.maxCountdown)
             timerChanged = true
@@ -116,6 +121,10 @@ enum PrismLink {
             if !config.clockZone.isEmpty { items.append(URLQueryItem(name: "zone", value: config.clockZone)) }
             if config.clockShift != 0 { items.append(URLQueryItem(name: "shift", value: String(config.clockShift))) }
         }
+        if config.timerMode == .elapsed && config.elapsedStart > 0 {
+            items.append(URLQueryItem(name: "start", value: String(config.elapsedStart)))
+        }
+        if config.statusDisplay != "name" { items.append(URLQueryItem(name: "show", value: config.statusDisplay)) }
         if config.timerMode == .countdown {
             items.append(URLQueryItem(name: "duration", value: String(config.countdownSeconds)))
         }

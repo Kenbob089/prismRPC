@@ -31,6 +31,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     private(set) var notice: String?
     private(set) var shortcutError: String?
     private(set) var rotating = PrismStorage.rotationOn
+    private(set) var enabled = !PrismStorage.disabled
+    private(set) var paused = PrismStorage.paused != nil
 
     private var rotation: Task<Void, Never>?
 
@@ -70,6 +72,8 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
         notice = PrismStorage.notice
         shortcutError = PrismStorage.shortcutError
         rotating = PrismStorage.rotationOn
+        enabled = !PrismStorage.disabled
+        paused = PrismStorage.paused != nil
         if !rotating { stopLoop() }
         if isConnected {
             statusMessage = connectedUsername.map { "Connected as \($0)" } ?? "Connected to Discord"
@@ -127,7 +131,7 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
 
     /// Renews a presence that is still showing, and retries one that didn't go through.
     func keepAlive() async {
-        guard isConnected, !isBusy else { return }
+        guard isConnected, !isBusy, PrismStorage.holdReason == nil else { return }
         if PrismStorage.rotationOn && PrismStorage.pending == nil {
             // The server steps through the list itself; otherwise the app has to.
             if !PrismStorage.serverRotating { runRotation() }
@@ -221,6 +225,10 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
     // MARK: - Rotation
 
     func startRotation() async {
+        guard !PrismStorage.disabled else {
+            lastError = "Prism is turned off."
+            return
+        }
         guard isConnected, var first = PrismStorage.rotationItems.first, PrismStorage.rotationItems.count > 1 else {
             lastError = isConnected ? "Choose at least two presets to rotate." : DiscordError.notSignedIn.localizedDescription
             return
@@ -311,6 +319,38 @@ final class DiscordSyncService: NSObject, ASWebAuthenticationPresentationContext
             } catch {
                 report(error)
             }
+        }
+    }
+
+    func setEnabled(_ on: Bool) async {
+        lastError = nil
+        retry?.cancel()
+        stopLoop()
+        enabled = on
+        do {
+            try await DiscordAPI.shared.setEnabled(on)
+        } catch {
+            report(error)
+        }
+        refreshAccount()
+    }
+
+    func togglePause() async {
+        lastError = nil
+        retry?.cancel()
+        stopLoop()
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            if paused {
+                try await DiscordAPI.shared.resume()
+                config = PrismStorage.loadConfig()
+            } else {
+                try await DiscordAPI.shared.pause()
+            }
+            refreshAccount()
+        } catch {
+            report(error)
         }
     }
 

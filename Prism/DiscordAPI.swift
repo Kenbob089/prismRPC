@@ -11,9 +11,12 @@ enum DiscordError: LocalizedError {
     case sessionExpired
     case rejected(Int, String)
     case rateLimited(TimeInterval)
+    case held(String)
 
     var errorDescription: String? {
         switch self {
+        case .held(let why):
+            return why
         case .notSignedIn:
             return "Open Prism and connect your Discord account first."
         case .sessionExpired:
@@ -96,6 +99,8 @@ struct DiscordActivity: Encodable, Equatable {
     var assets: Assets?
     var party: Party?
     var buttons: [Button]?
+    /// What the members list names the status by: 0 the name, 1 state, 2 details.
+    var status_display_type: Int?
 
     /// `assetIDs` maps the app's uploaded art names to their Discord IDs.
     init(_ config: PresenceConfig, applicationID: String, assetIDs: [String: String], now: Date = Date()) {
@@ -130,6 +135,8 @@ struct DiscordActivity: Encodable, Equatable {
         platform = safe.platform
         details = text(safe.details)
         state = text(safe.state)
+        if safe.statusDisplay == "state", state != nil { status_display_type = 1 }
+        if safe.statusDisplay == "details", details != nil { status_display_type = 2 }
 
         if safe.timerMode == .clock {
             // Counting from that zone's midnight makes the elapsed time read as the time of day.
@@ -234,13 +241,21 @@ actor DiscordAPI {
     func publish(_ config: PresenceConfig, renewal: Bool = false, rotating: Bool = false) async throws {
         // Anything newer than the rotation ends it.
         if !renewal && !rotating { PrismStorage.rotationOn = false }
+        if !config.isIdle {
+            if PrismStorage.disabled { throw DiscordError.held("Prism is turned off.") }
+            if renewal && PrismStorage.paused != nil { return }
+            // Sending something yourself ends a pause.
+            if !renewal { PrismStorage.paused = nil }
+        }
         if !renewal { PrismStorage.generation += 1 }
         if config.isIdle {
-            try await clear()
+            // Ask the server too, so nothing it holds brings the status back.
+            try await clear(everywhere: true)
             return
         }
         let generation = PrismStorage.generation
         var config = config
+        config.normalize()
         if config.timerMode != .off && config.timerStartedAt == nil { config.restartTimer() }
         await lock()
         defer { unlock() }
@@ -305,6 +320,9 @@ actor DiscordAPI {
         // Only an unchanged, live status is updated in place.
         var session = !changed && !removed && PrismStorage.sessionIsLive ? previous : nil
         var note: String?
+        if activity.type == 1, StreamLink.source(config.streamURL) == nil {
+            note = "Discord only shows Streaming with a Twitch or YouTube link, so this may show as Playing."
+        }
 
         var (data, status) = try await postSession(activity, session: session, token: token)
         if status == 401 {
@@ -324,10 +342,17 @@ actor DiscordAPI {
         // Its error names the part; if it names none, parts are dropped in turn.
         func refused(_ field: String) -> Bool {
             let text = String(decoding: data, as: UTF8.self)
-            let known = ["party", "url", "type", "application_id", "buttons", "assets", "platform"]
+            let known = ["party", "url", "type", "application_id", "buttons", "assets", "platform",
+                         "status_display_type"]
             return text.contains("\"\(field)\"") || !known.contains { text.contains("\"\($0)\"") }
         }
         var partyRefused = false
+        if status == 400, activity.status_display_type != nil, refused("status_display_type") {
+            PrismStorage.log("Error: Discord refused the members list choice: \(Self.body(data))")
+            activity.status_display_type = nil
+            note = "Discord didn't accept the members list choice, so it shows the title."
+            (data, status) = try await postSession(activity, session: session, token: token)
+        }
         if status == 400, activity.party != nil, refused("party") {
             partyRefused = true
             PrismStorage.log("Error: Discord refused the party size: \(Self.body(data))")
@@ -378,6 +403,9 @@ actor DiscordAPI {
             if (200...299).contains(again.1) {
                 current = (try? JSONDecoder().decode(Reply.self, from: again.0))?.token ?? current
             }
+        }
+        if let kept, activity.status_display_type != nil, kept["status_display_type"] == nil {
+            PrismStorage.log("Discord's reply doesn't mention the members list choice")
         }
         if let kept, activity.type == 1, (kept["type"] as? Int) != 1 || kept["url"] == nil {
             PrismStorage.log("Discord changed the streaming status: type \(kept["type"] as? Int ?? -1)")
@@ -447,6 +475,11 @@ actor DiscordAPI {
                             token: String) async {
         guard PrismStorage.siteDetection else { return }
         do {
+            // Turned off or paused: websites stay off the profile too.
+            if PrismStorage.holdReason != nil {
+                try await StayOnline.unwatch(token: token)
+                return
+            }
             let icon = await Self.safariIcon(showing.flatMap { AppStatus.isSafari($0) ? $0 : nil })
             try await StayOnline.watch(activity, session: session, icon: icon, token: token)
         } catch {
@@ -459,6 +492,8 @@ actor DiscordAPI {
         PrismStorage.siteDetection = on
         if !on {
             try await StayOnline.unwatch(token: try await accessToken())
+        } else if PrismStorage.holdReason != nil {
+            return
         } else if PrismStorage.showing != nil {
             try await renew()
         } else {
@@ -476,6 +511,7 @@ actor DiscordAPI {
 
     /// Re-sends what should be showing: a status that failed, or else the current one.
     func renew() async throws {
+        guard PrismStorage.holdReason == nil else { return }
         guard var shown = PrismStorage.pending ?? PrismStorage.published else { return }
         // Discord hides a countdown that has ended, so don't send it again.
         if shown.isCountdownExpired() {
@@ -499,6 +535,56 @@ actor DiscordAPI {
 
     /// `everywhere` also asks the server, even if Prism thinks it holds nothing.
     func clear(everywhere: Bool = false) async throws {
+        PrismStorage.paused = nil
+        try await takeDown(everywhere: everywhere)
+    }
+
+    /// Takes the status off Discord, keeping it to be resumed later.
+    func pause() async throws {
+        guard PrismStorage.holdReason == nil else { return }
+        var shown = PrismStorage.pending ?? PrismStorage.published
+        if shown?.isIdle == true || shown?.isCountdownExpired() == true { shown = nil }
+        PrismStorage.generation += 1
+        PrismStorage.paused = PausedStatus(config: shown, at: Date())
+        try await takeDown(everywhere: true)
+    }
+
+    /// Brings back the paused status. Its timer carries on from where it stopped.
+    func resume() async throws {
+        guard !PrismStorage.disabled, let paused = PrismStorage.paused else { return }
+        PrismStorage.paused = nil
+        guard var config = paused.config else {
+            if PrismStorage.siteDetection { try await setSiteDetection(true) }
+            return
+        }
+        if config.timerMode != .clock, let start = config.timerStartedAt {
+            config.timerStartedAt = start.addingTimeInterval(Date().timeIntervalSince(paused.at))
+        }
+        PrismStorage.saveConfig(config)
+        do {
+            try await publish(config)
+        } catch {
+            // Still paused, so Resume can be tried again.
+            PrismStorage.paused = paused
+            PrismStorage.pending = nil
+            throw error
+        }
+    }
+
+    /// Off takes the status down and stops every shortcut from sending another.
+    func setEnabled(_ on: Bool) async throws {
+        PrismStorage.disabled = !on
+        PrismStorage.paused = nil
+        PrismStorage.generation += 1
+        guard PrismStorage.tokens != nil else { return }
+        if on {
+            if PrismStorage.siteDetection { try await setSiteDetection(true) }
+        } else {
+            try await takeDown(everywhere: true)
+        }
+    }
+
+    private func takeDown(everywhere: Bool) async throws {
         PrismStorage.rotationOn = false
         let generation = PrismStorage.generation
         await lock()
@@ -586,6 +672,7 @@ actor DiscordAPI {
 
     /// The address that connects Safari's extension to this account.
     func safariConnectURL() async throws -> URL {
+        if let why = PrismStorage.holdReason { throw DiscordError.held(why + " Turn it back on first.") }
         try await setSiteDetection(true)
         return try StayOnline.connectPage()
     }
